@@ -72,5 +72,15 @@ Expect an update to the new version, and its code under `$T/plugins/cache/claude
 
 ## 7. Say where it is
 
-- Users get it as Claude Code starts once they turn on auto-update (in `/plugin`: **Marketplaces**, **claude-account-rotator**, **Enable auto-update**), which is off by default for this marketplace. By hand, they run `claude plugin marketplace update claude-account-rotator`, then `claude plugin update account-rotator@claude-account-rotator`, then start a new session. Say both ways, in release notes too.
+- With auto-update on (in `/plugin`: **Marketplaces**, **claude-account-rotator**, **Enable auto-update**; it is off by default for this marketplace), users get it up to ten minutes after a session's first message, and their next session loads it. By hand, they run `claude plugin marketplace update claude-account-rotator`, then `claude plugin update account-rotator@claude-account-rotator`, then start a new session. Say both ways, in release notes too.
 - In an issue the release fixes, link the GitHub release and say which version has the fix.
+
+## 8. Read the release on this machine
+
+```sh
+jq -r '.plugins["account-rotator@claude-account-rotator"][0].version' ~/.claude/plugins/installed_plugins.json
+```
+
+- It prints the release: start one new session for any check that needs it.
+- It prints an older version: start one session, send one message, keep the session open, and run the command again every 30 seconds for 12 minutes. "In an interactive session, after you send your first message, Claude Code waits a random delay of up to ten minutes. It then refreshes every marketplace with auto-update on and updates the plugins installed from them on disk." (https://code.claude.com/docs/en/plugins/loading#when-auto-update-runs). When it prints the release, start one new session: the open one still runs the older version.
+- It still prints an older version after 12 minutes: record the readings with their times. From a shell, never in a session, run step 7's two commands, run the command above again, and start one new session. The go-ahead for release `<version>` covers this update of this machine. The way back is a revert released as the next patch version by this skill, never a moved tag.
