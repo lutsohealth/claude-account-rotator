@@ -338,23 +338,62 @@ test('Review F1 class: no launch rule starts on a login the rotation would leave
   expect(offenders).toEqual([])
 })
 
-// RULING 5280, condition 1: with every login past the rotation's line, a rule still picks among those with room.
-test('a launch rule with every login past the leave line still picks, as it did before the line counted', () => {
+// RULING 5280, condition 1: with every login past the rotation's line, a rule still picks among the numbered ones with room.
+test('a launch rule with every login past the leave line still picks a numbered one with room', () => {
   const v = view({ '1': [10, 96], '2': [20, 97], '3': [30, 98] }, {}, 'reset')
   v.weekLeave = 5
   v.readings['3'].fiveHour = { pct: 30, resetsAt: '2026-10-12T11:00:00Z' }
   const picks = (['room', 'nonzero', 'reset'] as const).map(launchOn => [launchOn, pickLaunch({ ...v, launchOn }, NOW)?.id])
-  expect(picks).toEqual([['room', '1'], ['nonzero', '1'], ['reset', '3']])
+  expect(picks).toEqual([['room', '2'], ['nonzero', '2'], ['reset', '3']])
 })
 
-// RULING 5280, condition 2: where no login is past the line, every rule picks as at origin/main cb92eb7.
-test('a launch with no login past the leave line picks as before, by every rule and a named account', () => {
+// RULING 5280, condition 2, narrowed by RULING 10673: where no login is past the line, every rule picks as at
+// origin/main cb92eb7, except that an unnamed pick of Claude Code's own login goes to a numbered login with room.
+test('a launch with no login past the leave line picks by its rule among the numbered logins, or the named account', () => {
   const v = view({ '1': [10, 50], '2': [5, 20], '3': [60, 50] })
   v.weekLeave = 5
   v.readings['3'].fiveHour = { pct: 60, resetsAt: '2026-10-12T10:30:00Z' }
   const rules: View['launchOn'][] = ['room', 'nonzero', 'reset', 'account:3']
   const picks = rules.map(launchOn => [launchOn, pickLaunch({ ...v, launchOn }, NOW)?.id])
-  expect(picks).toEqual([['room', '2'], ['nonzero', '1'], ['reset', '3'], ['account:3', '3']])
+  expect(picks).toEqual([['room', '2'], ['nonzero', '2'], ['reset', '3'], ['account:3', '3']])
+})
+
+// puma-did4d.1: login 1 is Claude Code's own (slot ''), first in the list, with the most room and the soonest reset.
+function ownLoginFirst(two: [number, number], three: [number, number]): View {
+  const v = view({ '1': [0, 0], '2': two, '3': three })
+  v.readings['1'].fiveHour = { pct: 0, resetsAt: new Date(NOW + HOUR).toISOString() }
+  return v
+}
+
+test("no rule, and no walk past a named account, starts on Claude Code's own login while a numbered login has room, and the reason says it was passed over", () => {
+  const v = ownLoginFirst([50, 50], [100, 10])
+  const picks = (['room', 'nonzero', 'reset', 'account:3', 'account:9'] as const).map(launchOn => pickLaunch({ ...v, launchOn }, NOW))
+  expect(picks.map(p => p?.slot)).toEqual(Array(5).fill('/h/.claude/accounts/2'))
+  expect(picks.map(p => p?.why)).toEqual([
+    "it has the most room, past Claude Code's own login",
+    "it is the first in the list with room, past Claude Code's own login",
+    "its window resets soonest, past Claude Code's own login",
+    "account 3 (not signed in yet) has no room, and it is the next with room, past Claude Code's own login",
+    "account 9 is not on the list, and it is the first with room, past Claude Code's own login",
+  ])
+})
+
+test("the reason names no pass where the rule picks a numbered login by itself", () => {
+  const v = ownLoginFirst([50, 50], [10, 10])
+  v.readings['1'].fiveHour = { pct: 60, resetsAt: LATER }
+  expect(pickLaunch({ ...v, launchOn: 'room' }, NOW)).toMatchObject({ id: '3', why: 'it has the most room' })
+})
+
+test("a numbered login past the leave line but with room goes before Claude Code's own login", () => {
+  expect(pickLaunch({ ...ownLoginFirst([95, 50], [100, 10]), launchOn: 'reset' }, NOW)?.id).toBe('2')
+})
+
+test("Claude Code's own login starts a session where a person named it, or where no numbered login has room", () => {
+  expect(pickLaunch({ ...ownLoginFirst([50, 50], [50, 50]), launchOn: 'account:1' }, NOW)).toMatchObject({ slot: '', why: 'you picked it' })
+  const spent = ownLoginFirst([100, 50], [10, 100])
+  const picks = (['room', 'nonzero', 'reset', 'account:3'] as const).map(launchOn => pickLaunch({ ...spent, launchOn }, NOW))
+  expect(picks.map(p => p?.slot)).toEqual(['', '', '', ''])
+  expect(picks.map(p => p?.why).filter(why => why === undefined || why.includes('past'))).toEqual([])
 })
 
 // RULING 5280, condition 3: README's New on skips a named account only at a limit with 0% left, so the line does not.
