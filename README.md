@@ -12,7 +12,7 @@ A [Claude Code](https://code.claude.com) mod for people with more than one Claud
 /plugin install account-rotator --marketplace ivokund/claude-account-rotator
 ```
 
-**Turn on auto-update**, or you stay on the version you installed: in `/plugin`, open **Marketplaces**, pick **claude-account-rotator** and choose **Enable auto-update**. Claude Code then updates the mod each time it starts. It is off by default for every marketplace but Anthropic's own.
+**Turn on auto-update**, or you stay on the version you installed: in `/plugin`, open **Marketplaces**, pick **claude-account-rotator** and choose **Enable auto-update**. Claude Code then updates the mod up to ten minutes after a session's first message, and your next session loads it. It is off by default for every marketplace but Anthropic's own.
 
 Then click the usage in the footer, press **+ Add an account** and approve the sign-in in your browser. The account you are signed in with now stays listed as Claude Code's login.
 
