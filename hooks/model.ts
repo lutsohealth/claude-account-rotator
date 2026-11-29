@@ -384,10 +384,19 @@ const LAUNCH_WHY: Record<'room' | 'nonzero' | 'reset', string> = {
  * logins with room on every limit: the most room, the first in the list, the
  * soonest reset, or the one account named, else the next in the list after it
  * with room. A rule passes over a login the rotation would leave at once while
- * another stays. Undefined while no login has room.
+ * another stays. Claude Code's own login is picked only by name, or while no
+ * numbered one has room. Undefined while no login has room.
  */
 export function pickLaunch(view: View, now: number): Omit<LaunchPick, 'at'> | undefined {
   const ready = view.accounts.filter(a => view.health[a.id]?.kind === 'ok' && !isUnread(view, a) && hasRoom(view.readings[a.id], now))
+  const picked = pickAmong(ready, view, now)
+  if (picked?.slot !== '' || view.launchOn === `account:${picked.id}`) return picked
+  const numbered = pickAmong(ready.filter(a => a.slot !== ''), view, now)
+  return numbered === undefined ? picked : { ...numbered, why: `${numbered.why}, past Claude Code's own login` }
+}
+
+/** The login `launchOn` picks among `ready`, the logins with room on every limit. */
+function pickAmong(ready: readonly Account[], view: View, now: number): Omit<LaunchPick, 'at'> | undefined {
   const pick = (a: Account | undefined, why: string) => (a === undefined ? undefined : { id: a.id, slot: a.slot, why })
   const room = (a: Account) => availableNow(view.readings[a.id], now, 0) ?? roomLeft(view.readings[a.id]?.sevenDay, now) ?? 100
   // A view kept from before a hot reload lacks the setting: it reads as the default.
