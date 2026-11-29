@@ -2,6 +2,10 @@
 
 What each version of the account rotator changed. To get each one, turn on auto-update or update by hand: the README's [Install](README.md#install) says how.
 
+## 0.5.57-lutso.1 - 2026-11-29
+
+- **New sessions pass over Claude Code's login while another account has room**: **New on** starts a session on Claude Code's login only where you set it to that login, or where no other account has room. Where it passed that login over, the reason it gives ends with `past Claude Code's own login` (#186).
+
 ## 0.5.56-lutso.1 - 2026-11-26
 
 - **The footer keeps what other mods draw there**: a mod that loads after this one, such as a status line, now shows its rows beside the account meter, and each mode label (**auto mode**, **plan mode**) shows once. Before, the meter took the place of everything drawn under it (#180).
