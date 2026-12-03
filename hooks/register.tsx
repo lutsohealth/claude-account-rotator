@@ -63,6 +63,7 @@ import {
   laterMark,
   reportsNoFiveHour,
   isLoginOf,
+  withSignIn,
   isNoBrowser,
   isPolicyRefusal,
   keepFable,
@@ -1318,15 +1319,6 @@ async function holderOf($: Host, account: Account, credential: Credential, isLiv
 }
 
 /**
- * The account as `who`'s sign-in names it. The plan's name and the tier are the sign-in's own: what `who` names
- * replaces them, and what it leaves out clears them, so a new sign-in never wears the last one's plan.
- */
-function withSignIn(account: Account, who: Identity): Account {
-  const { planName: _planName, tier: _tier, ...rest } = account
-  return { ...rest, ...who }
-}
-
-/**
  * Every body read of a login, each under a key of its own, `usage-body:<id>:<read time>:<session mark>`, written once and
  * never rewritten, as a get followed by a set is no atomic write (https://code.claude.com/docs/en/plugins/mods/interface.md).
  */
@@ -1368,7 +1360,7 @@ async function followSignIn($: Host, account: Account, who: Identity): Promise<A
   const twin = isSame ? undefined : accounts.find(a => a.id !== own.id && isLoginOf(a, who))
   if (twin !== undefined) return twin
   const followed = withSignIn(own, who)
-  const fields = ['email', 'orgId', 'orgName', 'plan', 'planName', 'tier'] as const
+  const fields = ['email', 'orgId', 'orgName', 'plan', 'planName', 'tier', 'seatTier'] as const
   if (fields.some(f => followed[f] !== own[f])) {
     await saveAccounts($, accounts.map(a => (a.id === own.id ? followed : a)))
   }

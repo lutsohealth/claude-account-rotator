@@ -719,12 +719,12 @@ test('a stored login whose refresh token ran out needs a sign-in', () => {
   expect(healthOf(credentialFrom('not json'), NOW)).toEqual({ kind: 'login-needed', why: 'not signed in' })
 })
 
-test('reads who a token signs in from the profile endpoint body: its email and organization', () => {
+test('reads who a token signs in from the profile endpoint body: its email, organization and seat', () => {
   const body = {
     account: { uuid: 'a-1', email: 'you@example.com', full_name: 'You' },
     organization: { uuid: 'o-1', name: 'Acme', organization_type: 'claude_team', rate_limit_tier: 'default_raven', seat_tier: 'team_standard' },
   }
-  expect(identityFromProfile(body)).toEqual({ email: 'you@example.com', orgId: 'o-1', orgName: 'Acme' })
+  expect(identityFromProfile(body)).toEqual({ email: 'you@example.com', orgId: 'o-1', orgName: 'Acme', seatTier: 'team_standard' })
   expect(identityFromProfile({ account: { email: 'you@example.com' } })).toEqual({ email: 'you@example.com' })
   expect(identityFromProfile({ organization: { uuid: 'o-1' } })).toBeUndefined()
   expect(identityFromProfile(null)).toBeUndefined()
