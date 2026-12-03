@@ -5,7 +5,7 @@ import { weekLeaveFrom, launchOnFrom, pickLaunch, isSessionStop, isWeeklyStop } 
 import { isSameWeek, stopResetAt, whoseReset, whoseWeek, wordingClass } from './model'
 import { companyOf, identityFromStatus, planName } from './model'
 import { laterMark, spentMark, withFableMark } from './model'
-import { EMPTY_VIEW, USAGE_IDLE_MS, fitRow, hasRoom, rowOf, rowsOf, rowText, storedLine, storedLineText } from './model'
+import { EMPTY_VIEW, USAGE_IDLE_MS, fitLine1, hasRoom, rowOf, rowsOf, rowText, storedLine, storedLineText } from './model'
 import ROWS_FIXTURE from '../tests/fixtures/rows'
 import { REQUEST_TTL_MS, holdsLogin, isLoginOf, sameLogin, requestFrom, requestsDir, slotNumber } from './model'
 import { ESCAPE_GAP_MS, NUDGE_LEAD_MS, NUDGE_TEXT, escapeAfterFill, escapeArgv, escapeHeldBack, isBoxFree, nudgeHeld, pickAfterStop, raisesLimitModal, renudgeDue } from './model'
@@ -1590,45 +1590,12 @@ test('a failure at the same millisecond as the good read shows, with its status 
   expect(rowLines(rowView({ checkErrors: { '1': { why: 'the usage call failed to connect', at: READ_AT } } }))[0]).toBe('andres@lutsohealth.com · Company · Ultra  18:34 Failed to update')
 })
 
-// C9 (puma-eslxj.10, problem g part 2): the row fitted to the pane's width, the buttons at a line's end. A login with
-// Remove beside its slot ends in `[ Remove ]`, a gap and the slot `[ Use now ]`: 23 cells.
-const ENDS = 23
-/** The row fitted to `columns`: each line's text, the line the buttons end ('own' where they take a line of their own). */
+// C9 (puma-eslxj.10, problem g part 2): line 1 of the row cut to a width by fitLine1, which the pane's seat line reuses.
+/** The row's line 1 cut to `columns`, as text. */
 function fitted(v: View, columns: number, account = v.accounts[0] ?? ANDRES) {
-  const f = fitRow(rowOf(v, account, ROW_NOW, TALLINN), columns, ENDS)
-  const lines = f.lines.map(line => line.map(p => p.text).join(''))
-  return { lines, end: f.lines[f.endLine]?.length === 0 ? 'own' : f.endLine }
+  const [first = []] = rowOf(v, account, ROW_NOW, TALLINN).lines
+  return { lines: [fitLine1(first, columns).map(p => p.text).join('')] }
 }
-const L1 = 'andres@lutsohealth.com · Company · Ultra  updated 18:34'
-const FAILED_L1 = 'andres@lutsohealth.com · Company · Ultra  18:39 Failed to update (HTTP 429)'
-
-// puma-9arph.33 (the operator's order of 2026-11-14 about 20:17Z: every line under each account lines up): the buttons
-// stand in one place on every row, a line of their own after line 2, whatever line 1's length or the pane's width.
-test('every row, short, with no Company, or failed, holds its buttons on a line of their own after line 2, at 82 and at 64', () => {
-  const own = { ...ANDRES, orgName: "andres@lutsohealth.com's Organization" }
-  const rows = [
-    ['short', rowView(), L1],
-    ['no Company', rowView({}, own), 'andres@lutsohealth.com · Ultra  updated 18:34'],
-    ['failed', rowView({ checkErrors: { '1': HTTP_429 } }), FAILED_L1],
-  ] as const
-  for (const [what, v, l1] of rows) {
-    expect([what, fitted(v, 82)]).toEqual([what, { lines: [l1, OPERATOR_LINE_2, ''], end: 'own' }])
-    const at64 = fitted(v, 64)
-    expect([what, at64.lines.slice(1), at64.end]).toEqual([what, [OPERATOR_LINE_2, ''], 'own'])
-  }
-})
-
-test('a Pro or a Max failed row holds its buttons on a line of their own too', () => {
-  // A Pro login's line 2 keeps the Fable part's cells blank so its resets line up (puma-9arph.28), so at 82 its
-  // buttons take a line of their own, as a Max row's do.
-  const pro = { ...ANDRES, plan: 'pro', tier: undefined }
-  const short = rowView({ checkErrors: { '1': HTTP_429 }, readings: { '1': { sevenDay: { pct: 31, resetsAt: ROW_WEEK_END }, noFiveHour: true, at: READ_AT, by: '1' } } }, pro)
-  expect(fitted(short, 82)).toEqual({ lines: ['andres@lutsohealth.com · Company · Pro  18:39 Failed to update (HTTP 429)', PRO_LINE_2, ''], end: 'own' })
-  // puma-9arph.28 item 4: a Max failed row whose usage lists no Fable week draws a dash in the Fable cells, and fits at 82.
-  const max = { ...ANDRES, tier: 'default_claude_max_5x' }
-  const dash = rowView({ checkErrors: { '1': HTTP_429 }, readings: { '1': { sevenDay: { pct: 31, resetsAt: ROW_WEEK_END }, at: READ_AT, by: '1' } } }, max)
-  expect(fitted(dash, 82)).toEqual({ lines: ['andres@lutsohealth.com · Company · Max  18:39 Failed to update (HTTP 429)', 'Used ▰▰▰▱▱▱▱▱▱▱  31% Fable used –                resets 2d 3h 14m', ''], end: 'own' })
-})
 
 test('a line 1 wider than the pane cuts the cause, then the Company, then the email\'s middle, never the state', () => {
   const v = rowView({ checkErrors: { '1': HTTP_429 } })
@@ -1636,25 +1603,8 @@ test('a line 1 wider than the pane cuts the cause, then the Company, then the em
   // one letter, then 1 from the email.
   expect(fitted(v, 70).lines[0]).toBe('andres@lutsohealth.com · Company · Ultra  18:39 Failed to update (429)')
   expect(fitted(v, 66).lines[0]).toBe('andres@lutsohealth.com · Co… · Ultra  18:39 Failed to update (429)')
-  expect(fitted(v, 64)).toEqual({ lines: ['andres@lut…health.com · C… · Ultra  18:39 Failed to update (429)', OPERATOR_LINE_2, ''], end: 'own' })
+  expect(fitted(v, 64).lines[0]).toBe('andres@lut…health.com · C… · Ultra  18:39 Failed to update (429)')
   expect(fitted(v, 56).lines[0]).toBe('andres…th.com · C… · Ultra  18:39 Failed to update (429)')
-})
-
-test('a login with no reading, no Fable row, a 5-hour window or a sign-in needed holds its buttons on a line of their own, at 82 and 64', () => {
-  const noReading = rowView({ readings: {}, readAt: {} })
-  expect(fitted(noReading, 82)).toEqual({ lines: ['andres@lutsohealth.com · Company · Ultra', 'Used ▱▱▱▱▱▱▱▱▱▱ no reading yet', ''], end: 'own' })
-  expect(fitted(noReading, 64)).toEqual({ lines: ['andres@lutsohealth.com · Company · Ultra', 'Used ▱▱▱▱▱▱▱▱▱▱ no reading yet', ''], end: 'own' })
-  const noFable = rowView({ readings: { '1': { sevenDay: { pct: 31, resetsAt: ROW_WEEK_END }, noFiveHour: true, at: READ_AT, by: '1' } } })
-  expect(fitted(noFable, 82)).toEqual({ lines: [L1, 'Used ▰▰▰▱▱▱▱▱▱▱  31% Fable used –                resets 2d 3h 14m', ''], end: 'own' })
-  expect(fitted(noFable, 64)).toEqual({ lines: [L1, 'Used ▰▰▰▱▱▱▱▱▱▱  31% Fable used –                resets 2d 3h 14m', ''], end: 'own' })
-  const max = { ...ANDRES, tier: 'default_claude_max_5x' }
-  const five = rowView({ readings: { '1': { sevenDay: { pct: 31, resetsAt: ROW_WEEK_END }, fable: { pct: 38, resetsAt: ROW_WEEK_END }, fiveHour: { pct: 50, resetsAt: ahead(0, 1, 20) }, at: READ_AT, by: '1' } }, noFiveHour: { '1': false } }, max)
-  const maxL1 = 'andres@lutsohealth.com · Company · Max  updated 18:34'
-  expect(fitted(five, 82)).toEqual({ lines: [maxL1, OPERATOR_LINE_2, '', FIVE_HOUR_50], end: 'own' })
-  expect(fitted(five, 64)).toEqual({ lines: [maxL1, OPERATOR_LINE_2, '', FIVE_HOUR_50], end: 'own' })
-  const signIn = rowView({ health: { '1': { kind: 'login-needed', why: 'sign-in expired' } } })
-  expect(fitted(signIn, 82)).toEqual({ lines: ['andres@lutsohealth.com · Company · Ultra  ⚠ sign in needed', OPERATOR_LINE_2, ''], end: 'own' })
-  expect(fitted(signIn, 64)).toEqual({ lines: ['andres@lutsohealth.com · Company · Ultra  ⚠ sign in needed', OPERATOR_LINE_2, ''], end: 'own' })
 })
 
 test('a failed row too wide for the pane cuts its cause to the short form before the Company and the email, never the next try', () => {

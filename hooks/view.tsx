@@ -4,7 +4,6 @@ import type { Account, Fill, FiveHourLimit, FooterRun, FooterStyle, Glyphs, High
 import {
   DEFAULT_LAUNCH_ON,
   DEFAULT_WEEK_LEAVE,
-  END_GAP,
   GLYPHS,
   SIGN_IN_WARN_MS,
   WEEK_LEAVE_MAX,
@@ -12,15 +11,14 @@ import {
   blockedAdvice,
   canConnectChrome,
   fableSpentNotice,
-  fitRow,
   glyph,
   hasFiveHour,
   isSpent,
   label,
   labelOf,
   limitNotice,
+  provenanceLine,
   restartSteps,
-  rowOf,
   roomColor,
   roomLeft,
   shown,
@@ -28,6 +26,8 @@ import {
   untilText,
   windowPct,
 } from './model'
+import { REMOVE_CELLS, USE_CELLS, fiveHourLine, groupAccounts, seatLine, usageLine } from './accounts-layout'
+import type { AccountGroup, SeatEnd } from './accounts-layout'
 
 export type Ui = Pick<Elements[RenderSurface], 'Box' | 'Text' | 'Button'>
 
@@ -577,127 +577,115 @@ export function Band(ui: Ui, view: View, now: number, act: Actions) {
   return undefined
 }
 
-/** The slot at the right end of a login's line: as wide as a button the terminal draws, `[ Use now ]`, so the Removes beside it line up. */
-const USE_WIDTH = '[ Use now ]'.length
-
 /**
- * The right end of a login's line: what it needs, then Remove, then rightmost
- * always its use, in a slot of its own: in use, Use now, Sign in while it
- * needs one, or signing in.
+ * The right end of a login's seat line, as accounts-layout's endText counts it: X's place, one cell, then rightmost the use
+ * slot. The place holds X, a second press to remove, or stays blank; the slot holds Use, in use, Sign in or a status.
  */
-function lineEnd(ui: Ui, view: View, a: Account, act: Actions) {
+function seatEnd(ui: Ui, view: View, a: Account, act: Actions, end: SeatEnd) {
   const { Box, Text, Button } = ui
-  const health = view.health[a.id]
-  const remove =
-    a.slot !== '' &&
-    health?.kind !== 'logging-in' &&
-    (view.removing === a.id ? (
-      <Button key={`remove-${a.id}`} onPress={() => act.remove(a.id)}>Press again to remove</Button>
-    ) : (
-      <Button key={`ask-remove-${a.id}`} dimColor onPress={() => act.askRemove(a.id)}>Remove</Button>
-    ))
-  const use = (end: RenderChildren) => (
-    <Box minWidth={USE_WIDTH} justifyContent="flex-end">
-      {end}
+  const remove = {
+    blank: undefined,
+    ask: <Button key={`ask-remove-${a.id}`} dimColor onPress={() => act.askRemove(a.id)}>X</Button>,
+    confirm: <Button key={`remove-${a.id}`} onPress={() => act.remove(a.id)}>Press again to remove</Button>,
+  }[end.remove]
+  const use = {
+    none: undefined,
+    use: <Button key={`use-${a.id}`} onPress={() => act.use(a.id)}>Use</Button>,
+    'in-use': <Text color={ACCENT}>● in use</Text>,
+    connecting: <Text color="warning">◌ Connecting Chrome…</Text>,
+    'sign-in': <Button key={`sign-in-${a.id}`} variant="primary" onPress={() => act.signInOne(a.id)}>Sign in</Button>,
+    'signing-in': <Text color="warning">◌ signing in…</Text>,
+  }[end.use]
+  return (
+    <Box key={`end-${a.id}`} flexDirection="row" flexGrow={1} justifyContent="flex-end" columnGap={1}>
+      <Box key={`x-${a.id}`} minWidth={REMOVE_CELLS}>
+        {remove}
+      </Box>
+      <Box key={`slot-${a.id}`} minWidth={USE_CELLS} justifyContent="flex-end">
+        {use}
+      </Box>
     </Box>
   )
-  switch (health?.kind) {
-    case 'login-needed':
-      // The row's line 1 says the sign-in is needed.
-      return [
-        remove,
-        use(<Button key={`sign-in-${a.id}`} variant="primary" onPress={() => act.signInOne(a.id)}>Sign in</Button>),
-      ]
-    case 'logging-in':
-      return [use(<Text color="warning">◌ signing in…</Text>)]
-    default:
-      return [
-        remove,
-        use(
-          a.id === view.activeId ? (
-            view.chromeConnecting === a.id ? (
-              <Text color="warning">◌ Connecting Chrome…</Text>
-            ) : (
-              <Text color={ACCENT}>● in use</Text>
-            )
-          ) : (
-            health?.kind === 'ok' && <Button key={`use-${a.id}`} onPress={() => act.use(a.id)}>Use now</Button>
-          ),
-        ),
-      ]
-  }
 }
-
-/** The gap between two buttons at a line's end. */
-const BUTTON_GAP = 2
 
 /** The cells the accounts box's frame takes from each row: its border and its padding, one each side. */
 const SECTION_FRAME = 4
 
-/** The width the operator's row is drawn for: its two lines, the buttons at line 1's end. */
+/** The width the operator's lines are drawn for: a seat line with its buttons at its end, and the usage line under it. */
 const ROW_COLUMNS = 82
 
 /** The body width the pane asks for: a row's width and the accounts box's frame around it. */
 export const PANE_COLUMNS = ROW_COLUMNS + SECTION_FRAME
 
-/** The cells the slot takes as lineEnd draws it: a status wider than `[ Use now ]` widens it. */
-function slotWidthOf(view: View, a: Account): number {
-  const health = view.health[a.id]?.kind
-  const status = health === 'logging-in' ? '◌ signing in…' : a.id === view.activeId && view.chromeConnecting === a.id ? '◌ Connecting Chrome…' : ''
-  return Math.max(USE_WIDTH, [...status].length)
-}
-
-/** The cells the buttons at a login's line end take, as lineEnd draws them: Remove where it shows, then the slot. */
-function endWidthOf(view: View, a: Account): number {
-  const health = view.health[a.id]?.kind
-  if (a.slot === '' || health === 'logging-in') return slotWidthOf(view, a)
-  const remove = `[ ${view.removing === a.id ? 'Press again to remove' : 'Remove'} ]`.length
-  return remove + BUTTON_GAP + slotWidthOf(view, a)
-}
-
 /** How a row part is drawn: its tone, and the login in use bright, the rest dim; a bar carries no color. */
 function partStyle(p: RowPart, isActive: boolean) {
   if (p.tone === 'dim') return { dimColor: true }
   if (p.tone === 'warning') return { color: 'warning' }
-  return { bold: isActive && p.shrink === 'email', dimColor: !isActive }
+  return { dimColor: !isActive }
+}
+
+/** One pane line: a row Box keyed `key`, its parts as Texts, then `end` where it has one. */
+function paneLine(ui: Ui, key: string, parts: RowPart[], isActive: boolean, end?: RenderChildren) {
+  const { Box, Text } = ui
+  return (
+    <Box key={key} flexDirection="row">
+      {parts.map((p, k) => (
+        <Text key={`part-${key}-${k}`} {...partStyle(p, isActive)}>
+          {p.text}
+        </Text>
+      ))}
+      {end}
+    </Box>
+  )
 }
 
 /**
- * One login: its row (rowOf, as the rows key stores it) fitted to the pane's width, the buttons at the end of the line
- * that holds them, then the warning that its sign-in runs out soon.
+ * One login's lines: its seat line with the buttons at the end, its usage line, its 5-hour line where it has the window,
+ * the line of numbers that are no fresh read, then the warnings that a switch to it waits and that its sign-in runs out soon.
  */
-function accountRow(ui: Ui, view: View, a: Account, now: number, act: Actions, columns: number) {
+function loginLines(ui: Ui, view: View, a: Account, now: number, act: Actions, width: number) {
   const { Box, Text } = ui
   const health = view.health[a.id]
   const isActive = a.id === view.activeId
   const expiry = health?.kind === 'ok' ? health.refreshExpiresAt : undefined
-  const { lines, endLine } = fitRow(rowOf(view, a, now), columns, endWidthOf(view, a))
-  return (
-    <Box key={`account-${a.id}`} flexDirection="column" marginBottom={1}>
-      {lines.map((line, n) => (
-        <Box key={`line-${a.id}-${n}`} flexDirection="row" flexWrap="wrap">
-          {line.map((p, k) => (
-            <Text key={`part-${a.id}-${n}-${k}`} {...partStyle(p, isActive)}>
-              {p.text}
+  const seat = seatLine(view, a, width)
+  const five = fiveHourLine(view, a, now, width)
+  const provenance = provenanceLine(view, a, now)
+  return [
+    paneLine(ui, `seat-${a.id}`, seat.parts, isActive, seatEnd(ui, view, a, act, seat.end)),
+    paneLine(ui, `usage-${a.id}`, usageLine(view, a, now, width), isActive),
+    ...(five === undefined ? [] : [paneLine(ui, `five-${a.id}`, five, isActive)]),
+    ...(provenance === undefined ? [] : [paneLine(ui, `prov-${a.id}`, provenance, isActive)]),
+    ...(view.held?.target.id === a.id
+      ? [
+          <Box key={`held-${a.id}`}>
+            <Text color="warning">
+              switching here once {labelOf(view.accounts, view.activeId)}'s token has refreshed, at the next request on it
             </Text>
-          ))}
-          {n === endLine && (
-            <Box key={`end-${a.id}`} flexDirection="row" flexGrow={1} justifyContent="flex-end" columnGap={BUTTON_GAP} marginLeft={END_GAP}>
-              {lineEnd(ui, view, a, act)}
-            </Box>
-          )}
-        </Box>
-      ))}
-      {view.held?.target.id === a.id && (
-        <Box key={`held-${a.id}`}>
-          <Text color="warning">
-            switching here once {labelOf(view.accounts, view.activeId)}'s token has refreshed, at the next request on it
-          </Text>
-        </Box>
-      )}
-      {expiry !== undefined && expiry - now < SIGN_IN_WARN_MS && (
-        <Text color="warning">sign-in runs out {untilText(expiry, now)}; signing in again renews it</Text>
-      )}
+          </Box>,
+        ]
+      : []),
+    ...(expiry !== undefined && expiry - now < SIGN_IN_WARN_MS
+      ? [
+          <Box key={`expiry-${a.id}`}>
+            <Text color="warning">sign-in runs out {untilText(expiry, now)}; signing in again renews it</Text>
+          </Box>,
+        ]
+      : []),
+  ]
+}
+
+/** One email's group: its header, bold, then each login's lines, with a blank line after the group. */
+function accountGroup(ui: Ui, view: View, group: AccountGroup, now: number, act: Actions, width: number) {
+  const { Box, Text } = ui
+  const [first] = group.accounts
+  const id = first?.id ?? ''
+  return (
+    <Box key={`group-${id}`} flexDirection="column" marginBottom={1}>
+      <Box key={`head-${id}`} flexDirection="row">
+        <Text bold>{group.header}</Text>
+      </Box>
+      {group.accounts.flatMap(a => loginLines(ui, view, a, now, act, width))}
     </Box>
   )
 }
@@ -720,7 +708,7 @@ function blockedRule(view: View): string {
 export function Pane(ui: Ui, view: View, now: number, act: Actions, columns: number) {
   const { Box, Text, Button } = ui
   const accounts = [
-    ...view.accounts.map(a => accountRow(ui, view, a, now, act, columns - SECTION_FRAME)),
+    ...groupAccounts(view.accounts).map(group => accountGroup(ui, view, group, now, act, columns - SECTION_FRAME)),
     <Box key="add-row" flexDirection="row" columnGap={2}>
       <Button key="add" onPress={act.add}>+ Add an account</Button>
       {view.accounts.length > 1 && <Button key="rotate" onPress={act.rotate}>Rotate now</Button>}

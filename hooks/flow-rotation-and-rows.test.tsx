@@ -6,6 +6,7 @@ import type { StoredRows, View } from '../types'
 import { DEFAULT_FOOTER, EMPTY_VIEW, NUDGE_LEAD_MS, USAGE_CLAIM_WAIT_MS, USAGE_IDLE_MS, fingerprint, keychainItem, laterMark, longBar, markFrom, roomColor, storedLineText } from './model'
 import { PANE_COLUMNS } from './view'
 import { FABLE_HIT_STOP, FABLE_RESET, FABLE_STOP, FILE1, FILE2, GLYPHS, HOME, HOUR, LOGIN, N1, NOTE, NOW, OTHER_WEEK, PANE_PROPS, PLAIN_STOPS, REQUESTS, SETTLE_WAIT, SLOT2, SLOT3, THREE_LOGINS, TWO_LOGINS, USE_COMMAND, WEEK_RESET, bandText, bashCall, beat, blob, browse, callsWith, clearSession, clearable, endSession, fableRows, fresh, kept, limitsOf, lineOne, markOf, mountBand, mountPane, ownMark, painted, paneText, pastLastRead, pastNextRead, pressPane, ran, refresh, reloadThenClear, respond, resultOf, resumeAnswers, rmRequest, rowsOf, rowsText, rowsWorld, sent, slots, spentTwo, start, stopDuringSwitch, untilTick, useNow, useRequest, watchedView, world } from './flow-harness'
+import { drawnKeyed } from './flow-harness'
 import type { RowsKey, World } from './flow-harness'
 
 test('a login with nothing in the keychain shows as needing a sign-in, with one button for it', async ($, on) => {
@@ -369,8 +370,8 @@ test('a switch that does not take, its responses still the old login\'s minutes 
     { name: 'CLAUDE_SECURESTORAGE_CONFIG_DIR', value: undefined },
   ])
   const pane = await $.ui.mount({ plugin: 'account-rotator', surface: 'terminal', component: 'Pane', requestId: 'claude-accounts', props: PANE_PROPS })
-  const ends = (await pane.findAll({ text: /^(Remove|Use now|● in use)$/ })).filter(e => e.type !== 'Box')
-  expect(ends.map(e => e.text)).toEqual(['● in use', 'Remove', 'Use now'])
+  const ends = (await pane.findAll({ text: /^(X|Use|● in use)$/ })).filter(e => e.type !== 'Box')
+  expect(ends.map(e => e.text)).toEqual(['● in use', 'X', 'Use'])
   // Still spent, but the rotation leaves login 2 be.
   await $.session.measure({ context: { window: 200_000 }, rateLimits: w.limits, changed: ['rateLimits'] })
   await clock.advance(30 * 60_000)
@@ -1280,9 +1281,9 @@ test('Rotate now moves to the login with the most room; the one in use is marked
   await pane.redraw()
   expect((await pane.find({ type: 'Text', text: /^● in use$/ }))?.props).toMatchObject({ color: 'warning' })
   expect(await pane.find({ text: /switching/ })).toBeUndefined()
-  // Each line ends in its use, rightmost: Remove, where a login has one, stands before it.
-  const ends = (await pane.findAll({ text: /^(Remove|Use now|● in use)$/ })).filter(e => e.type !== 'Box')
-  expect(ends.map(e => e.text)).toEqual(['Use now', 'Remove', 'Use now', 'Remove', '● in use'])
+  // Each seat line ends in its use, rightmost: X, where a login has one, stands before it.
+  const ends = (await pane.findAll({ text: /^(X|Use|● in use)$/ })).filter(e => e.type !== 'Box')
+  expect(ends.map(e => e.text)).toEqual(['Use', 'X', 'Use', 'X', '● in use'])
   await pane.unmount()
 })
 
@@ -1656,7 +1657,7 @@ test('with the 5-hour limit off, a plain stop on a login that reports a 5-hour w
   await clock.settle()
   expect(w.envSets).toEqual([{ name: 'CLAUDE_SECURESTORAGE_CONFIG_DIR', value: SLOT2 }])
   const pane = await $.ui.mount({ plugin: 'account-rotator', surface: 'terminal', component: 'Pane', requestId: 'claude-accounts', props: PANE_PROPS })
-  expect(await pane.find({ text: /^  resets 2h 0m$/ })).toBeDefined()
+  expect(await pane.find({ text: /^ {3}2h 0m$/ })).toBeDefined()
   await pane.unmount()
 })
 
@@ -2034,8 +2035,8 @@ test('a login whose usage reports no 5-hour window has no 5h row in the pane; a 
   const clock = world(on, w, TWO_LOGINS)
   await start($, clock)
   const pane = await $.ui.mount({ plugin: 'account-rotator', surface: 'terminal', component: 'Pane', requestId: 'claude-accounts', props: PANE_PROPS })
-  expect(await pane.findAll({ type: 'Text', text: /^5h $/ })).toHaveLength(1)
-  expect(await pane.findAll({ type: 'Text', text: /^Used $/ })).toHaveLength(2)
+  expect(await pane.findAll({ type: 'Text', text: /^5h {4}$/ })).toHaveLength(1)
+  expect(await pane.findAll({ type: 'Text', text: /^usage $/ })).toHaveLength(2)
   expect(await pane.find({ text: /^5h –$/ })).toBeUndefined()
   expect(await pane.find({ text: /^▰{1}▱{9} +10%$/ })).toBeDefined()
   await pane.unmount()
@@ -2156,7 +2157,7 @@ test('a login with no reading yet whose store says it has no 5-hour window has n
   const clock = world(on, w, { ...TWO_LOGINS, 'no-five-hour:2': true })
   await start($, clock)
   const pane = await $.ui.mount({ plugin: 'account-rotator', surface: 'terminal', component: 'Pane', requestId: 'claude-accounts', props: PANE_PROPS })
-  expect(await pane.findAll({ type: 'Text', text: /^5h $/ })).toHaveLength(1)
+  expect(await pane.findAll({ type: 'Text', text: /^5h {4}$/ })).toHaveLength(1)
   await pane.unmount()
 })
 
@@ -2919,8 +2920,7 @@ test('before the rotation moves the session off Claude Code\'s login, Claude in 
   await clock.advance(61_000)
   const pane = await mountPane($)
   // C5: the plan by its name; a max with a 5-hour window is Max.
-  const shown = (await pane.findAll({ type: 'Text' })).map(t => t.text ?? '')
-  expect(aboutAfter(shown, shown.indexOf('one@example.com'))).toBe('Org · Max · Chrome')
+  expect(await aboutSeat($, 'one@example.com', await pane.drawn())).toBe('Max · Org · Chrome')
   expect(await pane.find({ type: 'Text', text: 'Active Claude extension accounts from your Chrome windows:' })).toBeDefined()
   expect((await pane.find({ key: 'chrome-row-1' }))?.text).toMatch(/● in use$/)
   expect(await pane.find({ key: 'chrome-use-1' })).toBeUndefined()
@@ -3024,9 +3024,10 @@ test('Try to connect as an account no Chrome answers as changes nothing: the box
   await clock.settle()
   await pane.redraw()
   expect(await pane.find({ key: 'chrome-row-2' })).toBeUndefined()
-  expect((await pane.find({ key: 'account-1' }))?.text).toMatch(/one@example\.com.*Chrome/)
-  expect((await pane.find({ key: 'account-2' }))?.text).toMatch(/two@example\.com/)
-  expect((await pane.find({ key: 'account-2' }))?.text).not.toMatch(/Chrome/)
+  expect((await pane.find({ key: 'head-1' }))?.text).toBe('one@example.com')
+  expect((await pane.find({ key: 'seat-1' }))?.text).toMatch(/Chrome/)
+  expect((await pane.find({ key: 'head-2' }))?.text).toBe('two@example.com')
+  expect((await pane.find({ key: 'seat-2' }))?.text).not.toMatch(/Chrome/)
   await pane.unmount()
 })
 
@@ -5313,9 +5314,9 @@ for (const source of ['clear', 'resume', 'fork'] as const) {
     expect([source, s.view()?.activeId, s.view()?.sessionMark]).toEqual([source, '2', mark])
     await clock.settle()
     const pane = await $.ui.mount({ plugin: 'account-rotator', surface: 'terminal', component: 'Pane', requestId: 'claude-accounts', props: PANE_PROPS })
-    // Login 1 is Claude Code's own (no Remove) and unread here (no Use now); login 2's row ends Remove, then in use.
-    const ends = (await pane.findAll({ text: /^(Remove|Use now|● in use)$/ })).filter(e => e.type !== 'Box')
-    expect([source, ends.map(e => e.text)]).toEqual([source, ['Remove', '● in use']])
+    // Login 1 is Claude Code's own (no X) and unread here (no Use); login 2's seat line ends X, then in use.
+    const ends = (await pane.findAll({ text: /^(X|Use|● in use)$/ })).filter(e => e.type !== 'Box')
+    expect([source, ends.map(e => e.text)]).toEqual([source, ['X', '● in use']])
     await pane.unmount()
   })
 }
@@ -6163,22 +6164,27 @@ test('Review F2 gap: a write onto the reset view before the hook runs leaves the
 
 // puma-eslxj.6 (C5): the plan by its name, and the Company only where it is not the account's own.
 
-/** The texts the pane draws for login 1, `one@example.com`'s, under its email: its organization and plan. */
+/**
+ * What the seat line of the first login under `email` (the first login drawn where none is named) says before its state:
+ * its seat word, organization and Chrome, each trimmed, joined with ` · `. Reads the pane `drawn` gives, else a pane of its own.
+ */
+async function aboutSeat($: Engine, email?: string, drawn?: unknown): Promise<string | undefined> {
+  const pane = drawn === undefined ? await mountPane($) : undefined
+  const tree = drawn ?? (await pane?.drawn())
+  await pane?.unmount()
+  const group = drawnKeyed(tree, 'group-').find(g => email === undefined || rawText(drawnKeyed(g, 'head-')[0]) === email)
+  const seat = group === undefined ? undefined : drawnKeyed(group, 'seat-')[0]
+  if (seat === undefined) return `(no row for ${email})`
+  const texts = (seat.children ?? []).filter(c => (c as DrawnNode).type === 'Text').map(rawText)
+  const words = [texts[0] ?? '', texts[1] ?? '', texts.includes('Chrome') ? 'Chrome' : ''].map(word => word.trim()).filter(word => word !== '')
+  return words.length === 0 ? undefined : words.join(' · ')
+}
+
+/** What the pane's seat line says for login 1, `one@example.com`'s: its seat word and organization. */
 async function aboutOne(on: On, $: Engine, w: World): Promise<string[]> {
   const clock = world(on, w, { ...TWO_LOGINS, 'rotate-to': 'off' })
   await start($, clock)
-  const pane = await mountPane($)
-  const texts = (await pane.findAll({ type: 'Text' })).map(t => t.text ?? '')
-  await pane.unmount()
-  const at = texts.indexOf('one@example.com')
-  return at < 0 ? texts : [aboutAfter(texts, at) ?? '']
-}
-
-/** What a row's line 1 says after the email at `at`: its ` · Company`, ` · Plan` and ` · Chrome` parts, joined. */
-function aboutAfter(texts: string[], at: number): string | undefined {
-  const parts: string[] = []
-  for (let i = at + 1; texts[i]?.startsWith(' · '); i += 1) parts.push(texts[i] ?? '')
-  return parts.length === 0 ? undefined : parts.join('').slice(' · '.length)
+  return [(await aboutSeat($, 'one@example.com')) ?? '']
 }
 
 /** Login 1 signed in by `blobOne`, its usage `usage`; login 2 not signed in. */
@@ -6216,32 +6222,26 @@ test('an account stored before the tier was kept, all else the same, reads Ultra
   const kept = { accounts: [{ id: '1', slot: '', email: 'one@example.com', orgId: 'org-one@example.com', plan: 'max' }, TWO_LOGINS.accounts[1]] }
   const clock = world(on, w, { ...kept, 'rotate-to': 'off' })
   await start($, clock)
-  expect(await paneText($)).toMatch(/^ · Ultra$/m)
+  expect(await aboutSeat($, 'one@example.com')).toBe('Ultra')
 })
 
-test('an account in the organization named for its own email draws no Company', async ($, on) => {
+test('an account in the organization named for its own email draws Personal, not a Company', async ($, on) => {
   const w = planWorld(blob('tok-1'), [10, 30])
   w.orgNames = { 'tok-1': "one@example.com's Organization" }
-  expect(await aboutOne(on, $, w)).toEqual(['Max'])
+  expect(await aboutOne(on, $, w)).toEqual(['Max · Personal'])
 })
 
-test('an account in another organization draws it as its Company, before the plan', async ($, on) => {
+test('an account in another organization draws it as its Company, after the seat word', async ($, on) => {
   const w = planWorld(blob('tok-1'), [10, 30])
   w.orgNames = { 'tok-1': 'Lutso Health' }
-  expect(await aboutOne(on, $, w)).toEqual(['Lutso Health · Max'])
+  expect(await aboutOne(on, $, w)).toEqual(['Max · Lutso Health'])
 })
 
 // #21 round 1, [SIGN-IN-OWNED-STATE]: what a sign-in owns (its plan's name, its tier, its usage and no-five-hour) goes
 // with it when a new sign-in takes the account.
 
-/** The text the pane draws under `email`: its Company, plan and Chrome. */
-async function aboutOf($: Engine, email: string): Promise<string | undefined> {
-  const pane = await mountPane($)
-  const texts = (await pane.findAll({ type: 'Text' })).map(t => t.text ?? '')
-  await pane.unmount()
-  const at = texts.indexOf(email)
-  return at < 0 ? `(no row for ${email})` : aboutAfter(texts, at)
-}
+/** What the pane's seat line says under `email`: its plan, Company and Chrome. */
+const aboutOf = aboutSeat
 
 // Review codex-c5 STALE-PLAN-NAME and STALE-TIER: a stored account another sign-in now holds keeps neither.
 for (const [plan, tier, want] of [
@@ -6258,7 +6258,7 @@ for (const [plan, tier, want] of [
       await start($, clock)
       const stored = (store.get('accounts') as Record<string, unknown>[])[0]
       expect([plan, field, field === 'tier' && tier !== undefined ? undefined : stored[field]]).toEqual([plan, field, undefined])
-      expect([plan, field, await paneText($)]).toEqual([plan, field, expect.stringMatching(new RegExp(`^ · ${want}$`, 'm'))])
+      expect([plan, field, await aboutSeat($)]).toEqual([plan, field, want])
     })
   }
 }
@@ -6267,11 +6267,11 @@ for (const [plan, tier, want] of [
 type SignInCase = { name: string; first: string; firstNames: Record<string, string>; second: string; owner: string; secondNames?: Record<string, string>; want: string }
 
 const SIGN_IN_CASES: SignInCase[] = [
-  { name: 'another person on Max 5x, after a profile named Ultra', first: blob('tok-1'), firstNames: { 'tok-1': 'Ultra' }, second: blob('tok-9', NOW + 6 * HOUR, 'max', 'default_claude_max_5x'), owner: 'nine@example.com', want: 'Org · Max' },
-  { name: 'another person on Pro, after a Max 20x tier', first: blob('tok-1', NOW + 6 * HOUR, 'max', 'default_claude_max_20x'), firstNames: {}, second: blob('tok-9', NOW + 6 * HOUR, 'pro'), owner: 'nine@example.com', want: 'Org · Pro' },
-  { name: 'the same person, now on Pro, after a profile named Ultra', first: blob('tok-1'), firstNames: { 'tok-1': 'Ultra' }, second: blob('tok-1b', NOW + 6 * HOUR, 'pro'), owner: 'one@example.com', want: 'Org · Pro' },
-  { name: 'the same person, now on Pro, after a Max 20x tier', first: blob('tok-1', NOW + 6 * HOUR, 'max', 'default_claude_max_20x'), firstNames: {}, second: blob('tok-1b', NOW + 6 * HOUR, 'pro'), owner: 'one@example.com', want: 'Org · Pro' },
-  { name: 'another person whose profile names Max, after a profile named Ultra', first: blob('tok-1'), firstNames: { 'tok-1': 'Ultra' }, second: blob('tok-9', NOW + 6 * HOUR, 'max'), owner: 'nine@example.com', secondNames: { 'tok-9': 'Max' }, want: 'Org · Max' },
+  { name: 'another person on Max 5x, after a profile named Ultra', first: blob('tok-1'), firstNames: { 'tok-1': 'Ultra' }, second: blob('tok-9', NOW + 6 * HOUR, 'max', 'default_claude_max_5x'), owner: 'nine@example.com', want: 'Max · Org' },
+  { name: 'another person on Pro, after a Max 20x tier', first: blob('tok-1', NOW + 6 * HOUR, 'max', 'default_claude_max_20x'), firstNames: {}, second: blob('tok-9', NOW + 6 * HOUR, 'pro'), owner: 'nine@example.com', want: 'Pro · Org' },
+  { name: 'the same person, now on Pro, after a profile named Ultra', first: blob('tok-1'), firstNames: { 'tok-1': 'Ultra' }, second: blob('tok-1b', NOW + 6 * HOUR, 'pro'), owner: 'one@example.com', want: 'Pro · Org' },
+  { name: 'the same person, now on Pro, after a Max 20x tier', first: blob('tok-1', NOW + 6 * HOUR, 'max', 'default_claude_max_20x'), firstNames: {}, second: blob('tok-1b', NOW + 6 * HOUR, 'pro'), owner: 'one@example.com', want: 'Pro · Org' },
+  { name: 'another person whose profile names Max, after a profile named Ultra', first: blob('tok-1'), firstNames: { 'tok-1': 'Ultra' }, second: blob('tok-9', NOW + 6 * HOUR, 'max'), owner: 'nine@example.com', secondNames: { 'tok-9': 'Max' }, want: 'Max · Org' },
 ]
 
 for (const c of SIGN_IN_CASES) {
@@ -6285,7 +6285,7 @@ for (const c of SIGN_IN_CASES) {
     w.planNames = { ...c.firstNames, ...(c.secondNames ?? {}) }
     const clock = world(on, w, { accounts: [{ id: '1', slot: '', email: 'one@example.com' }], 'rotate-to': 'off' })
     await start($, clock)
-    expect([c.name, 'before', await aboutOf($, 'one@example.com')]).toEqual([c.name, 'before', 'Org · Ultra'])
+    expect([c.name, 'before', await aboutOf($, 'one@example.com')]).toEqual([c.name, 'before', 'Ultra · Org'])
     w.keychain['Claude Code-credentials'] = c.second
     await $.command.run(LOGIN)
     await clock.settle()
@@ -6311,7 +6311,7 @@ test('a minute after a /login as another max login whose read fails, the row sho
   await clock.settle()
   await clock.advance(61_000)
   const text = await paneText($)
-  expect([/^▰{3}▱{7} +30%$/m.test(text), await aboutOf($, 'nine@example.com')]).toEqual([false, 'Org · Max'])
+  expect([/^▰{3}▱{7} +30%$/m.test(text), await aboutOf($, 'nine@example.com')]).toEqual([false, 'Max · Org'])
 })
 
 // [SIGN-IN-OWNED-STATE], RULING 4455: a refresh of the same account (a new refresh token, the profile naming the same
@@ -6348,11 +6348,11 @@ for (const status of [503, 429, 500]) {
     w.loginPlan = 'max'
     const clock = world(on, w, { accounts: [{ id: '1', slot: '', email: 'one@example.com' }], 'rotate-to': 'off' })
     await start($, clock)
-    expect([status, 'before', await aboutOf($, 'one@example.com')]).toEqual([status, 'before', 'Org · Ultra'])
+    expect([status, 'before', await aboutOf($, 'one@example.com')]).toEqual([status, 'before', 'Ultra · Org'])
     w.failing = { 'tok-9': status }
     await $.command.run(LOGIN)
     await clock.settle()
-    expect([status, 'after', await aboutOf($, 'nine@example.com')]).toEqual([status, 'after', 'Org · Max'])
+    expect([status, 'after', await aboutOf($, 'nine@example.com')]).toEqual([status, 'after', 'Max · Org'])
   })
 }
 
@@ -6364,7 +6364,7 @@ test('a reading with Fable 66% draws a Fable row under the week with its bar at 
   await start($, clock)
   expect(await fableRows($)).toEqual([`${longBar(66)}  66%`])
   const text = await paneText($)
-  expect(text.indexOf(' Fable ')).toBeGreaterThan(text.indexOf('Used '))
+  expect(text.indexOf(' Fable ')).toBeGreaterThan(text.indexOf('usage '))
 })
 
 const FABLE_ROW_CASES: [string, () => World, string[]][] = [
@@ -6568,8 +6568,8 @@ async function fiveHourWorld($: Engine, on: On, one: World['usage'][string] | un
 /** The pane's lines from login 2's email to the end of the accounts box. */
 const loginTwoLines = (text: string) => text.slice(text.indexOf('two@example.com'), text.indexOf(' Accounts ')).split('\n')
 
-/** A row's 5-hour line starts with its label: `5h ` before a bar, or `5h –` where the 5h limit set off drops the window. */
-const isFiveHourText = (t: string) => t === '5h ' || t === '5h –'
+/** A 5-hour line starts with its label: `5h` padded to `usage`'s cells before a bar, or `5h –` where the 5h limit set off drops the window. */
+const isFiveHourText = (t: string) => /^5h {4}$/.test(t) || t === '5h –'
 
 const hasFiveHourText = (lines: string[]) => lines.some(isFiveHourText)
 
@@ -6658,7 +6658,7 @@ test('pressing the 5h limit off and on keeps a standing week mark on a login wit
     await pane.redraw()
     const texts = (await pane.findAll({ type: 'Text' })).map(t => t.text ?? '')
     const lines = texts.slice(texts.indexOf('two@example.com'))
-    return lines[lines.indexOf('Used ') + 1]
+    return lines[lines.indexOf('usage ') + 1]
   }
   const seen: string[] = [await weekOfTwo()]
   for (const limit of ['off', 'on'] as const) {
@@ -6990,8 +6990,9 @@ test('a login with a failed read and no reading, whose token has since run out, 
   expect(lineOne(store, '2')).toMatch(/  idle$/)
 })
 
-// C9 (puma-eslxj.10, problem g part 2): the pane draws each account's row fitted to its body's width, the buttons at
-// the end of the line that holds them, with no id column and no separate failure line.
+// C9 (puma-eslxj.10, problem g part 2): the pane draws each login as a seat line, a usage line and a 5-hour line, each
+// a row keyed by its kind and the login's id, the buttons at the end of the seat line, with no id column and no separate
+// failure line.
 
 type DrawnNode = { type?: string; props?: Record<string, unknown>; children?: unknown[] }
 
@@ -7011,7 +7012,7 @@ const buttonsIn = (n: unknown): string[] => {
   return type === 'Button' ? [String(props?.key ?? '')] : (children ?? []).flatMap(buttonsIn)
 }
 
-/** The pane's row lines at `bodyColumns`, by their Box's key `line-<id>-<n>`: each line's text and its Buttons. */
+/** The pane's login lines at `bodyColumns`, by their Box's key (`head-`, `seat-`, `usage-`, `five-`, `prov-`, then the id): each line's text and its Buttons. */
 async function drawnLines($: Engine, bodyColumns: number): Promise<Record<string, { text: string; buttons: string[] }>> {
   const pane = await $.ui.mount({ plugin: 'account-rotator', surface: 'terminal', component: 'Pane', requestId: 'claude-accounts', props: { ...PANE_PROPS, bodyColumns } })
   const tree = await pane.drawn()
@@ -7021,42 +7022,30 @@ async function drawnLines($: Engine, bodyColumns: number): Promise<Record<string
     if (typeof n !== 'object' || n === null) return
     const { type, props, children } = n as DrawnNode
     const key = props?.key
-    if (type === 'Box' && typeof key === 'string' && key.startsWith('line-')) out[key] = { text: shownText(n), buttons: buttonsIn(n) }
+    if (type === 'Box' && typeof key === 'string' && /^(head|seat|usage|five|prov)-/.test(key)) out[key] = { text: shownText(n), buttons: buttonsIn(n) }
     ;(children ?? []).forEach(walk)
   }
   walk(tree)
   return out
 }
 
-test('at 82 columns the pane draws each account\'s two row lines as the rows key holds them, the buttons on a line of their own', async ($, on) => {
-  const { store, clock } = await rowsWorld($, on)
+test('at 82 columns the pane draws each login\'s seat and usage lines as rows of their own, the buttons at the seat line\'s end', async ($, on) => {
+  await rowsWorld($, on)
   const lines = await drawnLines($, 82)
-  const stored = rowsText(store, clock.now()) ?? []
-  // The seed: both accounts have stored rows.
-  expect(stored.map(r => r.id)).toEqual(['1', '2'])
-  for (const r of stored) {
-    expect([r.id, [lines[`line-${r.id}-0`]?.text, lines[`line-${r.id}-1`]?.text]]).toEqual([r.id, r.lines])
-  }
-  // Login 2, not in use, holds Remove and Use now on a line of their own after line 2 (puma-9arph.33).
-  expect([lines['line-2-0']?.buttons, lines['line-2-1']?.buttons, lines['line-2-2']?.buttons]).toEqual([[], [], ['ask-remove-2', 'use-2']])
-  expect(Object.keys(lines).filter(k => k.startsWith('line-2-'))).toEqual(['line-2-0', 'line-2-1', 'line-2-2'])
+  // Each login has a header (its email) and a seat line, a usage line and, with a 5-hour window, a 5-hour line.
+  expect(Object.keys(lines)).toEqual(['head-1', 'seat-1', 'usage-1', 'head-2', 'seat-2', 'usage-2'])
+  expect(lines['head-2']?.text).toBe('two@example.com')
+  expect(lines['seat-2']?.text).toMatch(/^Ultra {3}updated \d\d:\d\d$/)
+  expect(lines['usage-2']?.text).toMatch(/^usage ▰{4}▱{6} +40%/)
+  // Login 2, not in use, holds X and Use at the seat line's end.
+  expect([lines['seat-2']?.buttons, lines['usage-2']?.buttons]).toEqual([['ask-remove-2', 'use-2'], []])
 })
 
-test('a pane too narrow for any row line and its buttons gives the buttons a line of their own after line 2', async ($, on) => {
-  const { store, clock } = await rowsWorld($, on)
-  const lines = await drawnLines($, 50)
-  expect([lines['line-2-0']?.buttons, lines['line-2-1']?.buttons, lines['line-2-2']?.text]).toEqual([[], [], ''])
-  expect(lines['line-2-2']?.buttons).toContain('ask-remove-2')
-  expect(lines['line-2-1']?.text).toBe(rowsText(store, clock.now())?.find(r => r.id === '2')?.lines[1])
-})
-
-// puma-9arph.33: the buttons' place no longer follows the pane's width (puma-eslxj.10's rule moved them to line 1 where
-// it fit): a pane wide enough for line 1 and its buttons still draws them on a line of their own.
-test('login 2\'s buttons stand on a line of their own however wide the pane', async ($, on) => {
-  const { store } = await rowsWorld($, on)
-  for (const width of [[...lineOne(store, '2')].length + 2 + 23 + 4, 120]) {
+test('login 2\'s buttons stand at the end of its seat line however wide the pane', async ($, on) => {
+  await rowsWorld($, on)
+  for (const width of [60, 120]) {
     const lines = await drawnLines($, width)
-    expect([width, lines['line-2-0']?.buttons, lines['line-2-2']?.buttons]).toEqual([width, [], ['ask-remove-2', 'use-2']])
+    expect([width, lines['seat-2']?.buttons, lines['usage-2']?.buttons]).toEqual([width, ['ask-remove-2', 'use-2'], []])
   }
 })
 
@@ -7101,20 +7090,21 @@ function findDrawn(node: unknown, match: { key?: string; text?: string }): Drawn
 }
 
 // Review C9-R1 END-SLOT-UNDERCOUNTS-STATUS (Codex) and END-WIDTH-UNDERCOUNT (Opus) [END-WIDTH-UNDERCOUNT] (RULING 4555):
-// the end of a line is counted as wide as what lineEnd draws there, so the line with its end fits the row.
+// the end of a seat line is counted as wide as what the pane draws there (X's place, a cell, the widened use slot), so the
+// line with its end fits the row and loses none of its state.
 for (const spare of [0, 1, 2]) {
-  test(`a signing-in status fits the line it ends, ${spare} cells over the slot's width`, async ($, on) => {
+  test(`a signing-in status fits the seat line it ends, ${spare} cells over the end's width`, async ($, on) => {
     const { store, clock } = await rowsWorld($, on)
     store.set('health:2', { kind: 'logging-in', since: NOW })
     await clock.advance(61_000)
-    const bodyColumns = [...lineOne(store, '2')].length + 2 + 11 + 4 + spare
+    const whole = (await drawnLines($, 200))['seat-2']?.text ?? ''
+    // `◌ signing in…` after X's blank 5 cells and one cell, then a gap of 2 and the pane's frame of 4.
+    const bodyColumns = [...whole].length + 2 + 5 + 1 + 13 + 4 + spare
     const pane = await $.ui.mount({ plugin: 'account-rotator', surface: 'terminal', component: 'Pane', requestId: 'claude-accounts', props: { ...PANE_PROPS, bodyColumns } })
     const tree = await pane.drawn()
     await pane.unmount()
-    const line = findDrawn(tree, { key: 'line-2-0' })
-    const end = findDrawn(line, { key: 'end-2' })
-    const cells = [...shownText(line)].length + (end === undefined ? 0 : 2 + [...rawText(end)].length)
-    expect([spare, cells <= bodyColumns - 4]).toEqual([spare, true])
+    const line = findDrawn(tree, { key: 'seat-2' })
+    expect([spare, shownText(line), rawText(findDrawn(line, { key: 'end-2' })).trim()]).toEqual([spare, whole, '◌ signing in…'])
   })
 }
 
@@ -7130,18 +7120,17 @@ test('a failed row\'s bars are drawn dim, with no color', async ($, on) => {
   const tree = await pane.drawn()
   await pane.unmount()
   for (const [id, text] of [['1', '▰▰▰▱▱▱▱▱▱▱  30%'], ['2', '▰▰▰▰▱▱▱▱▱▱  40%']] as const) {
-    const bar = findDrawn(findDrawn(tree, { key: `line-${id}-1` }), { text })
+    const bar = findDrawn(findDrawn(tree, { key: `usage-${id}` }), { text })
     expect([id, bar?.props?.dimColor, bar?.props?.color]).toEqual([id, true, undefined])
   }
 })
 
-test('the pane draws no id column and no separate failure line: a failed read ends line 1 instead', async ($, on) => {
-  const { store } = await rowsWorld($, on, true)
+test('the pane draws no id column and no separate failure line: a failed read ends the seat line instead', async ($, on) => {
+  await rowsWorld($, on, true)
   const lines = await drawnLines($, 82)
   const text = await paneText($)
   expect([text.includes('its last usage check failed'), text.split('\n').includes('1'), text.split('\n').includes('2')]).toEqual([false, false, false])
-  expect(lines['line-1-0']?.text).toMatch(/  \d\d:\d\d Failed to update \(HTTP 429\), next try \d\d:\d\d$/)
-  expect(lines['line-1-0']?.text).toBe(lineOne(store, '1'))
+  expect(lines['seat-1']?.text).toMatch(/ \d\d:\d\d Failed to update \(HTTP 429\), next try \d\d:\d\d$/)
 })
 
 // Review C9-R1 ROWS-FROM-STALE-VIEW (Opus) [ROWS-FROM-STALE-VIEW] (RULING 4555): a check's rows are written from the

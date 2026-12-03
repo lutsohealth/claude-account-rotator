@@ -1856,7 +1856,7 @@ function owedByModelStop($: Host, view: View, now: number, stop: { resetAt?: num
   if (at === undefined || at <= now) {
     if (isModelResetTold) return
     isModelResetTold = true
-    tell($, "The model limit holds on this account and Claude gave no reset time: this session does not carry on by itself. Use now moves it to another account.")
+    tell($, "The model limit holds on this account and Claude gave no reset time: this session does not carry on by itself. Use moves it to another account.")
     return
   }
   if (due !== undefined) {
@@ -2381,7 +2381,7 @@ async function settlePending($: Host, isResponse: boolean): Promise<void> {
     tell(
       $,
       `The switch to ${named} did not take: responses still use ${label(from, accounts)}, so it shows in use again. ` +
-        `The rotation leaves ${labelOf(accounts, pending.id)} be in this session; Use now tries it again.`,
+        `The rotation leaves ${labelOf(accounts, pending.id)} be in this session; Use tries it again.`,
     )
   }
 }
@@ -2858,7 +2858,7 @@ async function countNonLanding($: Host, target: Account, owner: Account): Promis
   tell(
     $,
     `The move to ${claudeAccount(target, accounts)} did not land twice: requests still go out as ${label(owner, accounts)}. ` +
-      `The rotation leaves ${labelOf(accounts, target.id)} be in this session; Use now tries it again.`,
+      `The rotation leaves ${labelOf(accounts, target.id)} be in this session; Use tries it again.`,
   )
 }
 

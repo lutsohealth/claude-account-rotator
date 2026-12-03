@@ -69,8 +69,8 @@ const ORG_GAP = 2
 
 /** The cells the end block takes at least: `[ X ]`, one cell, then a use slot. Usage lines end in a block of this width. */
 export const END_CELLS = 14
-const REMOVE_CELLS = '[ X ]'.length
-const USE_CELLS = END_CELLS - REMOVE_CELLS - 1
+export const REMOVE_CELLS = '[ X ]'.length
+export const USE_CELLS = END_CELLS - REMOVE_CELLS - 1
 /** The cells between a line's text and its end block, at least. */
 const LINE_GAP = 2
 const RESETS = 'resets'

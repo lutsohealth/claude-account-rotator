@@ -1405,9 +1405,9 @@ export function companyOf(account: Pick<Account, 'email' | 'orgName'>): string |
 }
 
 // ---------------------------------------------------------------- the row
-// One model of a login's row, which the pane draws and every session stores under `rows` for the CLI, so the two
-// cannot drift. Its lines are the operator's: `<email> · <Company> · <Plan>  updated HH:MM`, then
-// `Used <bar> N% Fable <bar> N%  resets Nd Nh Nm`, then a 5-hour line where the login has the window.
+// The CLI's row: `rowOf` builds what every session stores under `rows` for bin/account-rotator, `<email> · <Company> ·
+// <Plan>  updated HH:MM`, then `Used <bar> N% Fable <bar> N%  resets Nd Nh Nm`, then a 5-hour line where the login has
+// the window. The pane draws the accounts layout instead (hooks/accounts-layout.ts).
 
 /** Whether a login's usage said it has no 5-hour window, in its reading or, with none yet, in the store: the plan's name infers Ultra from it. */
 export function hasNoFiveHour(view: View, id: string): boolean {
@@ -1520,7 +1520,7 @@ function noteOf(name: string, shown: ShownWindow | undefined, now: number): stri
 }
 
 /** The line after a row's windows that says which numbers are no fresh read; none where every one is. */
-function provenanceLine(view: View, a: Account, now: number): RowPart[] | undefined {
+export function provenanceLine(view: View, a: Account, now: number): RowPart[] | undefined {
   const notes = [
     noteOf('Used', shownWindow(view, a.id, 'sevenDay', now), now),
     noteOf('Fable used', shownWindow(view, a.id, 'fable', now), now),
@@ -1705,12 +1705,6 @@ export function isSameRows(stored: unknown, rows: StoredRows['rows']): boolean {
   return JSON.stringify(held) === JSON.stringify(rows)
 }
 
-/** A row fitted to a width: its lines, and the line whose end holds the buttons, an empty one where they have their own. */
-export type FittedRow = { lines: RowPart[][]; endLine: number }
-
-/** The cells between a line's text and the buttons at its end. */
-export const END_GAP = 2
-
 /** The cells a line takes, one per character. */
 export const cellsOf = (line: readonly RowPart[]): number => line.reduce((n, p) => n + [...p.text].length, 0)
 
@@ -1752,17 +1746,6 @@ export function fitLine1(line: RowPart[], columns: number): RowPart[] {
     fitted => inForm(fitted, 'plan', 'gone'),
   ]
   return steps.reduce((fitted, step) => (cellsOf(fitted) > columns ? step(fitted, cellsOf(fitted) - columns) : fitted), line)
-}
-
-/**
- * A row fitted to a pane `columns` wide: line 1 cut to the width, and the buttons on a line of their own after line 2,
- * so they stand in one place on every row whatever its length. Without buttons they end line 1.
- */
-export function fitRow(row: Row, columns: number, endWidth: number): FittedRow {
-  const [first = [], second, ...rest] = row.lines
-  const before = [fitLine1(first, columns), ...(second === undefined ? [] : [second])]
-  if (endWidth === 0) return { lines: [...before, ...rest], endLine: 0 }
-  return { lines: [...before, [], ...rest], endLine: before.length }
 }
 
 // ---------------------------------------------------------------- one usage schedule per store

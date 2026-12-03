@@ -71,6 +71,8 @@ export type World = {
   orgNames?: Record<string, string>
   /** access token -> the profile's `organization.plan_display_name`, where it names one */
   planNames?: Record<string, string>
+  /** access token -> the profile's `organization.seat_tier`, where it names one */
+  seatTiers?: Record<string, string>
   /** The token a /login signs in, where the session reads its sign-in, and its plan. */
   loginToken?: string
   loginPlan?: string
@@ -387,6 +389,7 @@ export function world(on: On, w: World, store: Record<string, unknown> | Map<str
       // A named owner's profile names its organization; a default owner's names none, so its login keeps its label.
       const orgName = w.orgNames?.[token] ?? (w.owners[token] === undefined ? undefined : 'Org')
       const planName = w.planNames?.[token]
+      const seatTier = w.seatTiers?.[token]
       const profile = {
         account: { uuid: `account-${email}`, email },
         organization: {
@@ -394,6 +397,7 @@ export function world(on: On, w: World, store: Record<string, unknown> | Map<str
           ...(orgName === undefined ? {} : { name: orgName }),
           organization_type: 'claude_max',
           ...(planName === undefined ? {} : { plan_display_name: planName }),
+          ...(seatTier === undefined ? {} : { seat_tier: seatTier }),
         },
       }
       return { value: { status: 200, ok: true, headers: {}, text: JSON.stringify(profile) } }
@@ -849,7 +853,7 @@ export async function clearSession($: Engine, clock: MockClock, clear: () => voi
 /** What the pane draws after each `Fable` row's label, in order: one entry per row. */
 export async function fableRows($: Engine): Promise<string[]> {
   const texts = (await paneText($)).split('\n')
-  return texts.flatMap((t, i) => (t === ' Fable used ' ? [texts[i + 1] ?? ''] : t.trimEnd() === ' Fable used –' ? ['–'] : []))
+  return texts.flatMap((t, i) => (t === ' Fable ' ? [texts[i + 1] ?? ''] : t.trimEnd() === ' Fable –' ? ['–'] : []))
 }
 
 export const markOf = (value: unknown) => [(value as { pct?: unknown } | undefined)?.pct, (value as { resetsAt?: unknown } | undefined)?.resetsAt]
@@ -1179,4 +1183,38 @@ export function answerNextLate(w: World, answer: 'drop' | 'reject' | 'resolve', 
   Object.defineProperty(w, 'submitHold', { configurable: true, get: () => (w.submitted.length === nth ? held : undefined) })
   Object.defineProperty(w, 'submitDrop', { configurable: true, get: () => (w.submitted.length >= nth && isDropped() ? 'a Stop stands' : undefined) })
   return settle
+}
+
+/** An element of a pane's drawn tree. */
+export type Drawn = { type?: string; props?: Record<string, unknown>; children?: unknown[] }
+
+export const asDrawn = (n: unknown): Drawn | undefined => (typeof n === 'object' && n !== null ? (n as Drawn) : undefined)
+
+/** Every element under `node` whose key is `prefix` and a login's id (`seat-`, `five-`), in document order. */
+export function drawnKeyed(node: unknown, prefix: string): Drawn[] {
+  const n = asDrawn(node)
+  if (n === undefined) return []
+  const key = n.props?.key
+  const own = typeof key === 'string' && key.startsWith(prefix) && !key.slice(prefix.length).includes('-') ? [n] : []
+  return [...own, ...(n.children ?? []).flatMap(c => drawnKeyed(c, prefix))]
+}
+
+/** The text a Box, Text or Button shows in a terminal: a Button as `[ label ]`, a Box's children side by side with its columnGap and minWidth held. */
+function shownCells(node: unknown): string {
+  if (typeof node === 'string') return node
+  const n = asDrawn(node)
+  if (n === undefined) return ''
+  if (n.type === 'Button') return `[ ${String(n.props?.label ?? '')} ]`
+  const text = (n.children ?? []).map(shownCells).join(' '.repeat(Number(n.props?.columnGap ?? 0)))
+  const minWidth = Number(n.props?.minWidth ?? 0)
+  return n.props?.justifyContent === 'flex-end' ? text.padStart(minWidth) : text.padEnd(minWidth)
+}
+
+/** A line Box as a terminal shows it across `width` cells: its Texts left to right, its end Box (the one with flexGrow) flush right. */
+export function lineAsShown(line: unknown, width: number): string {
+  const children = asDrawn(line)?.children ?? []
+  const isEnd = (c: unknown) => asDrawn(c)?.props?.flexGrow !== undefined
+  const left = children.filter(c => !isEnd(c)).map(shownCells).join('')
+  const end = children.filter(isEnd).map(shownCells).join('')
+  return `${left.padEnd(width - [...end].length)}${end}`
 }
