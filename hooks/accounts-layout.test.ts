@@ -111,6 +111,8 @@ test('with no seat tier the seat word is the plan name, else nothing', () => {
   expect(seatWord({}, false)).toBe('')
   expect(seatWord({ seatTier: '' , planName: 'Ultra' }, false)).toBe('Ultra')
   expect(seatWord({ seatTier: 'team_', planName: 'Ultra' }, false)).toBe('Ultra')
+  expect(seatWord({ seatTier: '   ', planName: 'Ultra' }, false)).toBe('Ultra')
+  expect(seatWord({ seatTier: ' team_standard ' }, false)).toBe('Standard')
 })
 
 test('the seat tier outranks the plan name', () => {
@@ -213,6 +215,17 @@ test('a seat line too long for the width shrinks its org and failure words, neve
   expect(left.startsWith('Standard   ')).toBe(true)
   expect(left).toContain('…')
   expect(endText(line.end)).toBe('[ X ] ● in use')
+})
+
+test('a login with no organization word draws no ellipsis where it would stand when the line shrinks', () => {
+  const bare: Account = { id: '9', slot: '/h/.claude/accounts/9', email: 'bare@example.com', planName: 'Pro' }
+  const failure = { why: 'the usage call answered HTTP 429 (retry after 60 s)', at: READ_AT + 5 * MINUTE }
+  const view = viewOf([bare], { checkErrors: { '9': failure }, nextAt: { '9': READ_AT + 11 * MINUTE } })
+  // At 64 the line is over its 48 cells after the cause's short form, so the shrink reaches the organization's step.
+  const line = seatLine(view, bare, 64, 'UTC')
+  expect(text(line.parts)).toContain('Failed to update')
+  expect(text(line.parts)).not.toContain('…')
+  expect(line.parts.some(p => p.shrink === 'company')).toBe(false)
 })
 
 test('a seat line that fits is left whole', () => {
@@ -398,6 +411,8 @@ test('identityFromProfile reads organization.seat_tier, a non-empty string only'
   expect(identityFromProfile(body('team_standard'))).toEqual({ email: GMAIL, orgId: 'o-lutso', orgName: 'Lutso', planName: 'Team', seatTier: 'team_standard' })
   expect(identityFromProfile(body(''))).not.toHaveProperty('seatTier')
   expect(identityFromProfile(body(7))).not.toHaveProperty('seatTier')
+  expect(identityFromProfile(body('   '))).not.toHaveProperty('seatTier')
+  expect(identityFromProfile(body(' team_standard '))?.seatTier).toBe('team_standard')
   expect(identityFromProfile(body(undefined))).not.toHaveProperty('seatTier')
 })
 

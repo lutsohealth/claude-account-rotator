@@ -38,7 +38,7 @@ const SEAT_PREFIX = /^(team|enterprise)_/
 
 /** The seat word: the seat tier less its kind (`team_standard` is `Standard`), else the plan's name, else nothing. */
 export function seatWord(account: Pick<Account, 'seatTier' | 'plan' | 'planName' | 'tier'>, hasNoFive: boolean): string {
-  const seat = (account.seatTier ?? '').replace(SEAT_PREFIX, '')
+  const seat = (account.seatTier ?? '').trim().replace(SEAT_PREFIX, '')
   if (seat !== '') return `${seat.charAt(0).toUpperCase()}${seat.slice(1)}`
   return planName(account, hasNoFive) ?? ''
 }
@@ -140,7 +140,8 @@ export function seatLine(view: View, a: Account, width: number, timeZone?: strin
   const chrome: RowPart[] = view.chromeAccountId === a.id ? [{ text: 'Chrome' }, ...(state.length === 0 ? [] : [{ text: '  ' }])] : []
   const parts: RowPart[] = [
     { text: seat.padEnd(columns.seat) },
-    { text: org, shrink: 'company' },
+    // An empty organization has no part to shrink: the cut would draw an ellipsis where none stands.
+    ...(org === '' ? [] : [{ text: org, shrink: 'company' as const }]),
     { text: ' '.repeat(Math.max(0, columns.org - [...org].length)) },
     ...chrome,
     ...state,

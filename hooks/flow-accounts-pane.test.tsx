@@ -4,6 +4,7 @@ import { HOME, HOUR, NOW, PANE_PROPS, SLOT2, SLOT3, asDrawn, blob, drawnKeyed, f
 import type { Drawn } from './flow-harness'
 import { PANE_COLUMNS } from './view'
 import { keychainItem } from './model'
+import { REMOVE_CELLS, USE_CELLS } from './accounts-layout'
 
 // The accounts pane groups logins under their email and draws each as a seat line, a usage line and a 5-hour line, on
 // columns that hold across every group (hooks/accounts-layout.ts).
@@ -77,6 +78,20 @@ test('on every seat line the seat words start on one column, the organizations o
   expect(buttons).toEqual(['[ X ]  [ Use ]', '[ X ] ● in use', '[ X ]  [ Use ]', '[ X ]  [ Use ]'])
   const resets = drawnKeyed(tree, 'usage-').map(u => lineAsShown(u, ROW_WIDTH))
   expect(resets.map(u => u.indexOf('resets'))).toEqual([ROW_WIDTH - END_CELLS, ROW_WIDTH - END_CELLS, ROW_WIDTH - END_CELLS, ROW_WIDTH - END_CELLS])
+})
+
+test('every steady seat line ends in a Box of one column gap, its X cell 5 wide and its use slot 8 wide, right-aligned', async ($, on) => {
+  const tree = await operatorsAccounts($, on)
+  const seats = drawnKeyed(tree, 'seat-')
+  expect(seats.length).toBe(4)
+  for (const seat of seats) {
+    const id = keyOf(seat).slice('seat-'.length)
+    const [end, x, slot] = [drawnKeyed(seat, 'end-')[0], drawnKeyed(seat, 'x-')[0], drawnKeyed(seat, 'slot-')[0]]
+    expect([id, end?.props?.columnGap, end?.props?.flexGrow, end?.props?.justifyContent]).toEqual([id, 1, 1, 'flex-end'])
+    expect([id, x?.props?.minWidth]).toEqual([id, REMOVE_CELLS])
+    expect([id, slot?.props?.minWidth, slot?.props?.justifyContent]).toEqual([id, USE_CELLS, 'flex-end'])
+    expect([REMOVE_CELLS, USE_CELLS]).toEqual([5, 8])
+  }
 })
 
 test('every reset counter ends on the pane\'s last column, as minutes, hours and minutes, hours, or days and hours', async ($, on) => {

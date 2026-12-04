@@ -1363,7 +1363,7 @@ export function identityFromProfile(body: unknown): Identity | undefined {
     ...(typeof orgId === 'string' ? { orgId } : {}),
     ...(typeof orgName === 'string' ? { orgName } : {}),
     ...(typeof planName === 'string' && planName !== '' ? { planName } : {}),
-    ...(typeof seatTier === 'string' && seatTier !== '' ? { seatTier } : {}),
+    ...(typeof seatTier === 'string' && seatTier.trim() !== '' ? { seatTier: seatTier.trim() } : {}),
   }
 }
 
