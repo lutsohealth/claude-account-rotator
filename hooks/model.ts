@@ -1305,7 +1305,7 @@ export function freeId(accounts: readonly Account[]): string {
   return String(n)
 }
 
-export type Identity = Pick<Account, 'email' | 'orgId' | 'orgName' | 'plan' | 'planName' | 'tier'>
+export type Identity = Pick<Account, 'email' | 'orgId' | 'orgName' | 'plan' | 'planName' | 'tier' | 'seatTier'>
 
 /** Who a slot is signed in as, from `claude auth status --json`; undefined when signed out. */
 export function identityFromStatus(stdout: string): Identity | undefined {
@@ -1350,20 +1350,30 @@ export function isLoginOf(a: Identity, who: Identity): boolean {
 
 /**
  * Who a token signs in, from the body of GET /api/oauth/profile, which Claude
- * Code asks at a sign-in: email and organization. The plan is the sign-in's own.
+ * Code asks at a sign-in: email and organization. The plan and the seat are the sign-in's own.
  */
 export function identityFromProfile(body: unknown): Identity | undefined {
   const field = (value: unknown, key: string) => (typeof value === 'object' && value !== null ? (value as Record<string, unknown>)[key] : undefined)
   const { account, organization } = (typeof body === 'object' && body !== null ? body : {}) as Record<string, unknown>
   const [email, orgId, orgName] = [field(account, 'email'), field(organization, 'uuid'), field(organization, 'name')]
-  const planName = field(organization, 'plan_display_name')
+  const [planName, seatTier] = [field(organization, 'plan_display_name'), field(organization, 'seat_tier')]
   if (typeof email !== 'string' || email === '') return undefined
   return {
     email,
     ...(typeof orgId === 'string' ? { orgId } : {}),
     ...(typeof orgName === 'string' ? { orgName } : {}),
     ...(typeof planName === 'string' && planName !== '' ? { planName } : {}),
+    ...(typeof seatTier === 'string' && seatTier.trim() !== '' ? { seatTier: seatTier.trim() } : {}),
   }
+}
+
+/**
+ * The account as `who`'s sign-in names it. The plan's name, the tier and the seat are the sign-in's own: what `who`
+ * names replaces them, and what it leaves out clears them, so a new sign-in never wears the last one's plan.
+ */
+export function withSignIn(account: Account, who: Identity): Account {
+  const { planName: _planName, tier: _tier, seatTier: _seatTier, ...rest } = account
+  return { ...rest, ...who }
 }
 
 /** The plan words `subscriptionType` says, by the name the pane draws. */
@@ -1395,9 +1405,9 @@ export function companyOf(account: Pick<Account, 'email' | 'orgName'>): string |
 }
 
 // ---------------------------------------------------------------- the row
-// One model of a login's row, which the pane draws and every session stores under `rows` for the CLI, so the two
-// cannot drift. Its lines are the operator's: `<email> · <Company> · <Plan>  updated HH:MM`, then
-// `Used <bar> N% Fable <bar> N%  resets Nd Nh Nm`, then a 5-hour line where the login has the window.
+// The CLI's row: `rowOf` builds what every session stores under `rows` for bin/account-rotator, `<email> · <Company> ·
+// <Plan>  updated HH:MM`, then `Used <bar> N% Fable <bar> N%  resets Nd Nh Nm`, then a 5-hour line where the login has
+// the window. The pane draws the accounts layout instead (hooks/accounts-layout.ts).
 
 /** Whether a login's usage said it has no 5-hour window, in its reading or, with none yet, in the store: the plan's name infers Ultra from it. */
 export function hasNoFiveHour(view: View, id: string): boolean {
@@ -1436,13 +1446,13 @@ export function clockText(at: number, timeZone?: string): string {
  * Two resets this close are one to the row: the Fable week's says nothing beside the week's. Judged on the instants,
  * never on their text at `now`, so the stored row does not change with the writer's second.
  */
-const SAME_RESET_MS = 60_000
+export const SAME_RESET_MS = 60_000
 
 /** A reset ahead: the time left as the row says it, and when, in epoch milliseconds. */
-type Reset = { text: string; at: number }
+export type Reset = { text: string; at: number }
 
 /** A window's reset, while it lies ahead. */
-function resetAhead(w: UsageWindow | undefined, now: number): Reset | undefined {
+export function resetAhead(w: UsageWindow | undefined, now: number): Reset | undefined {
   const at = w?.resetsAt === undefined ? NaN : Date.parse(w.resetsAt)
   return at > now ? { text: resetText(at, now), at } : undefined
 }
@@ -1453,7 +1463,7 @@ function resetsPart(pieces: (string | Reset)[]): RowPart {
 }
 
 /** The cells of a bar and its percent, the percent padded to 3: what follows stands at one column from 0% to 100%. */
-const USED_CELLS = 15
+export const USED_CELLS = 15
 /** The cells of a usage line's label: "Used", and "5h" padded to it, so each bar starts at one column. */
 const LABEL_CELLS = 'Used'.length
 /** The words of the Fable bar: it is used, as the week's is. */
@@ -1465,7 +1475,7 @@ const FABLE_CELLS = `${FABLE_LABEL} `.length + USED_CELLS
  * A window as the row draws it: its label, then a ten-cell bar and the percent used, whatever the footer fills with, in the
  * warning tone where the window is `isSpent`, never in the look of room; a dash, dim, in the same cells, where none is read.
  */
-function usedParts(label: string, w: UsageWindow | undefined, now: number, isSpent = false): RowPart[] {
+export function usedParts(label: string, w: UsageWindow | undefined, now: number, isSpent = false): RowPart[] {
   const pct = windowPct(w, now)
   if (pct === undefined) return [{ text: `${label} ${'–'.padEnd(USED_CELLS)}`, tone: 'dim' }]
   const used = Math.round(pct)
@@ -1510,7 +1520,7 @@ function noteOf(name: string, shown: ShownWindow | undefined, now: number): stri
 }
 
 /** The line after a row's windows that says which numbers are no fresh read; none where every one is. */
-function provenanceLine(view: View, a: Account, now: number): RowPart[] | undefined {
+export function provenanceLine(view: View, a: Account, now: number): RowPart[] | undefined {
   const notes = [
     noteOf('Used', shownWindow(view, a.id, 'sevenDay', now), now),
     noteOf('Fable used', shownWindow(view, a.id, 'fable', now), now),
@@ -1526,7 +1536,7 @@ function windowsOf(view: View, id: string, now: number): StoredWindows {
 }
 
 /** A line with its last part's trailing pad cut, so a dash that ends the line leaves no blank cells after it. */
-function trimEnd(line: RowPart[]): RowPart[] {
+export function trimEnd(line: RowPart[]): RowPart[] {
   const last = line.at(-1)
   return last === undefined ? line : [...line.slice(0, -1), { ...last, text: last.text.trimEnd() }]
 }
@@ -1577,7 +1587,7 @@ function failedParts(failure: CheckError, nextAt: number | undefined, timeZone: 
  * its time, with its cause and next try; else the last good read's time, while a reading stands. With no good read
  * known and no failure, nothing.
  */
-function statePart(view: View, a: Account, timeZone: string | undefined): RowPart[] {
+export function statePart(view: View, a: Account, timeZone: string | undefined): RowPart[] {
   const health = view.health[a.id]
   if (health?.kind === 'login-needed') return [{ text: '⚠ sign in needed', tone: 'warning' }]
   const readAt = view.readAt?.[a.id]
@@ -1695,12 +1705,6 @@ export function isSameRows(stored: unknown, rows: StoredRows['rows']): boolean {
   return JSON.stringify(held) === JSON.stringify(rows)
 }
 
-/** A row fitted to a width: its lines, and the line whose end holds the buttons, an empty one where they have their own. */
-export type FittedRow = { lines: RowPart[][]; endLine: number }
-
-/** The cells between a line's text and the buttons at its end. */
-export const END_GAP = 2
-
 /** The cells a line takes, one per character. */
 export const cellsOf = (line: readonly RowPart[]): number => line.reduce((n, p) => n + [...p.text].length, 0)
 
@@ -1731,7 +1735,7 @@ const cutKind = (line: RowPart[], kind: RowPart['shrink'], over: number): RowPar
  * try to a shorter one, the Company, the email's middle, then the cause to its shortest form, the Company and the plan
  * gone. The time, `Failed to update`, and Chrome's name stay, and so does each cause's word for what the row needs.
  */
-function fitLine1(line: RowPart[], columns: number): RowPart[] {
+export function fitLine1(line: RowPart[], columns: number): RowPart[] {
   const steps: ((fitted: RowPart[], over: number) => RowPart[])[] = [
     fitted => inForm(fitted, 'cause', 1),
     (fitted, over) => cutKind(fitted, 'company', over),
@@ -1742,17 +1746,6 @@ function fitLine1(line: RowPart[], columns: number): RowPart[] {
     fitted => inForm(fitted, 'plan', 'gone'),
   ]
   return steps.reduce((fitted, step) => (cellsOf(fitted) > columns ? step(fitted, cellsOf(fitted) - columns) : fitted), line)
-}
-
-/**
- * A row fitted to a pane `columns` wide: line 1 cut to the width, and the buttons on a line of their own after line 2,
- * so they stand in one place on every row whatever its length. Without buttons they end line 1.
- */
-export function fitRow(row: Row, columns: number, endWidth: number): FittedRow {
-  const [first = [], second, ...rest] = row.lines
-  const before = [fitLine1(first, columns), ...(second === undefined ? [] : [second])]
-  if (endWidth === 0) return { lines: [...before, ...rest], endLine: 0 }
-  return { lines: [...before, [], ...rest], endLine: before.length }
 }
 
 // ---------------------------------------------------------------- one usage schedule per store

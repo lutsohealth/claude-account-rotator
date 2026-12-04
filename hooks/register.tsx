@@ -63,6 +63,7 @@ import {
   laterMark,
   reportsNoFiveHour,
   isLoginOf,
+  withSignIn,
   isNoBrowser,
   isPolicyRefusal,
   keepFable,
@@ -1291,20 +1292,27 @@ async function holderOf($: Host, account: Account, credential: Credential, isLiv
   const token = await fingerprint(credential.refreshToken ?? credential.accessToken)
   // The store's, not the view's: a sign-in another session named since this view's last merge is not taken for a new one.
   const known = holderFrom(await $.store.get(`holder:${account.id}`))
-  if (known?.token === token) return known
+  // A Team or Enterprise holder named before the seat was read is asked once more, under the same token.
+  const isSeatOwed = (credential.plan === 'team' || credential.plan === 'enterprise') && known?.seatRead !== true
+  const isSameToken = known?.token === token
+  if (isSameToken && !(isSeatOwed && isLive)) return known
   if (!isLive) return undefined
   const { who, status } = await fetchIdentity($, credential.accessToken)
   // Another session may have named this sign-in while the profile call ran: then it is not a new one.
   const named = holderFrom(await $.store.get(`holder:${account.id}`))
-  if (named?.token === token) return named
+  if (named?.token === token && (!isSeatOwed || named.seatRead === true)) return named
+  // A re-read of a sign-in already named that gets no answer leaves it named; the next check asks again.
+  if (who?.email === undefined && isSameToken && known !== undefined) return known
   if (who?.email === undefined) {
     // No usage is read for a sign-in nobody has named: the pane says why, until a check names it.
     const what = status >= 200 && status < 300 ? 'the profile answer named no email' : `the profile call answered HTTP ${status}`
     await saveCheckError($, account.id, `${what}, so its usage is not read until it names the sign-in`)
     return undefined
   }
-  const holder = { token, who: { ...who, email: who.email, ...(credential.plan === undefined ? {} : { plan: credential.plan }) } }
+  const holder: Holder = { token, seatRead: true, who: { ...who, email: who.email, ...(credential.plan === undefined ? {} : { plan: credential.plan }) } }
   await saveHolder($, account.id, holder)
+  // The same token is no new sign-in: its usage and its due time stand.
+  if (isSameToken) return holder
   // What another account's usage said is its own, not this one's (its plan above all): it goes with it. The same
   // account under a new token (a refresh, or the same person signing in again) keeps its reading, and is read at once
   // unless a back-off stands, which keeps its time: a refresh each time would otherwise end it, read after read.
@@ -1315,15 +1323,6 @@ async function holderOf($: Host, account: Account, credential: Credential, isLiv
     if (!isBackedOff(usageDueFrom(await $.store.get(key)), await $.clock.now())) await $.store.delete(key)
   }
   return holder
-}
-
-/**
- * The account as `who`'s sign-in names it. The plan's name and the tier are the sign-in's own: what `who` names
- * replaces them, and what it leaves out clears them, so a new sign-in never wears the last one's plan.
- */
-function withSignIn(account: Account, who: Identity): Account {
-  const { planName: _planName, tier: _tier, ...rest } = account
-  return { ...rest, ...who }
 }
 
 /**
@@ -1368,7 +1367,7 @@ async function followSignIn($: Host, account: Account, who: Identity): Promise<A
   const twin = isSame ? undefined : accounts.find(a => a.id !== own.id && isLoginOf(a, who))
   if (twin !== undefined) return twin
   const followed = withSignIn(own, who)
-  const fields = ['email', 'orgId', 'orgName', 'plan', 'planName', 'tier'] as const
+  const fields = ['email', 'orgId', 'orgName', 'plan', 'planName', 'tier', 'seatTier'] as const
   if (fields.some(f => followed[f] !== own[f])) {
     await saveAccounts($, accounts.map(a => (a.id === own.id ? followed : a)))
   }
@@ -1864,7 +1863,7 @@ function owedByModelStop($: Host, view: View, now: number, stop: { resetAt?: num
   if (at === undefined || at <= now) {
     if (isModelResetTold) return
     isModelResetTold = true
-    tell($, "The model limit holds on this account and Claude gave no reset time: this session does not carry on by itself. Use now moves it to another account.")
+    tell($, "The model limit holds on this account and Claude gave no reset time: this session does not carry on by itself. Use moves it to another account.")
     return
   }
   if (due !== undefined) {
@@ -2389,7 +2388,7 @@ async function settlePending($: Host, isResponse: boolean): Promise<void> {
     tell(
       $,
       `The switch to ${named} did not take: responses still use ${label(from, accounts)}, so it shows in use again. ` +
-        `The rotation leaves ${labelOf(accounts, pending.id)} be in this session; Use now tries it again.`,
+        `The rotation leaves ${labelOf(accounts, pending.id)} be in this session; Use tries it again.`,
     )
   }
 }
@@ -2866,7 +2865,7 @@ async function countNonLanding($: Host, target: Account, owner: Account): Promis
   tell(
     $,
     `The move to ${claudeAccount(target, accounts)} did not land twice: requests still go out as ${label(owner, accounts)}. ` +
-      `The rotation leaves ${labelOf(accounts, target.id)} be in this session; Use now tries it again.`,
+      `The rotation leaves ${labelOf(accounts, target.id)} be in this session; Use tries it again.`,
   )
 }
 
