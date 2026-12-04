@@ -142,9 +142,10 @@ export type PlanTier = 'Ultra' | 'Max' | 'Pro' | 'Team' | 'Enterprise'
 
 /**
  * Who a login's sign-in belongs to, as the profile endpoint answered for the
- * token `token` digests; the plan as Claude Code reads it from the sign-in.
+ * token `token` digests; the plan as Claude Code reads it from the sign-in. `seatRead` marks a holder named by a profile
+ * read that carries the seat, so a missing `seatTier` there means the profile names none.
  */
-export type Holder = { token: string; who: Pick<Account, 'email' | 'orgId' | 'orgName' | 'plan' | 'planName' | 'tier' | 'seatTier'> & { email: string } }
+export type Holder = { token: string; seatRead?: true; who: Pick<Account, 'email' | 'orgId' | 'orgName' | 'plan' | 'planName' | 'tier' | 'seatTier'> & { email: string } }
 
 /** How the footer draws one of its rows: a glyph per login, or not at all. */
 export type Glyphs = 'bars' | 'pie' | 'braille' | 'none'

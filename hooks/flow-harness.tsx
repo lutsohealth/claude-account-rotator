@@ -65,6 +65,8 @@ export type World = {
   profileFailing?: Record<string, number>
   /** Access tokens whose profile call throws, as a dropped connection or a refused tunnel does. */
   profileThrowing?: string[]
+  /** The access token of each profile call the mod made, in order. */
+  profileCalls?: string[]
   /** access token -> the email of the account it signs in, as the profile endpoint answers */
   owners: Record<string, string>
   /** access token -> the organization name its profile answers, where not 'Org' (a named owner's) */
@@ -380,6 +382,7 @@ export function world(on: On, w: World, store: Record<string, unknown> | Map<str
     await w.beforeFetch?.()
     const token = (e.init?.headers?.Authorization ?? '').replace('Bearer ', '')
     if (e.url === 'https://api.anthropic.com/api/oauth/profile') {
+      w.profileCalls = [...(w.profileCalls ?? []), token]
       if (w.profileThrowing?.includes(token)) throw new Error('socket hang up')
       const profileFailing = w.profileFailing?.[token]
       if (profileFailing !== undefined) return { value: { status: profileFailing, ok: false, headers: {}, text: '' } }
