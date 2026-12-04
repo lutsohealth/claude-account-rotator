@@ -2,6 +2,13 @@
 
 What each version of the account rotator changed. To get each one, turn on auto-update or update by hand: the README's [Install](README.md#install) says how.
 
+## 0.5.58-lutso.1 - 2026-12-04
+
+- **Accounts groups logins by email**: one header per email, brighter than the logins under it, then each of its organizations on two lines: the seat (Standard, Premium, or the plan, such as Ultra), the organization or **Personal**, **X** and **Use** at the right, then its usage and when it resets. Seats and organizations stand on one column across the panel, and so do the resets (#188).
+- **A Team or Enterprise login shows its seat**: **Standard** or **Premium**, as claude.ai names it. A login added before this version shows it after its next check (#188).
+- **Resets read shorter**: hours and minutes under 10 hours, hours up to a day, then days and hours (#188).
+- **Remove** is now **X**, and **Use now** is **Use** (#188).
+
 ## 0.5.57-lutso.1 - 2026-11-29
 
 - **New sessions pass over Claude Code's login while another account has room**: **New on** starts a session on Claude Code's login only where you set it to that login, or where no other account has room. Where it passed that login over, the reason it gives ends with `past Claude Code's own login` (#186).
