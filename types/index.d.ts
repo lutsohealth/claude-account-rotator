@@ -269,10 +269,8 @@ export type View = {
    * picked in the pane, or learned when Claude in Chrome paired; kept across sessions.
    */
   chromeAccountId?: string
-  /** The accounts a Chrome extension has answered as, kept across sessions: the Chrome box lists them. */
+  /** The accounts a Chrome extension has answered as, kept across sessions. */
   chromeAccountIds?: string[]
-  /** This session only: the Chrome box also lists the accounts no Chrome extension has answered as yet. */
-  isChromeOthersShown?: boolean
   /** This session only: whether it has Claude in Chrome, once a call to it told. */
   hasChrome?: boolean
   /** This session only: Claude in Chrome's connection, once made. */

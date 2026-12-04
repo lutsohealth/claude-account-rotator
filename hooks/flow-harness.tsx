@@ -1202,7 +1202,7 @@ export function drawnKeyed(node: unknown, prefix: string): Drawn[] {
   return [...own, ...(n.children ?? []).flatMap(c => drawnKeyed(c, prefix))]
 }
 
-/** The text a Box, Text or Button shows in a terminal: a Button as `[ label ]`, a Box's children side by side with its columnGap and minWidth held. */
+/** The text a Box, Text or Button shows in a terminal: a Button as `[ label ]`, a Box's children side by side with its columnGap, minWidth and marginRight held. */
 function shownCells(node: unknown): string {
   if (typeof node === 'string') return node
   const n = asDrawn(node)
@@ -1210,7 +1210,8 @@ function shownCells(node: unknown): string {
   if (n.type === 'Button') return `[ ${String(n.props?.label ?? '')} ]`
   const text = (n.children ?? []).map(shownCells).join(' '.repeat(Number(n.props?.columnGap ?? 0)))
   const minWidth = Number(n.props?.minWidth ?? 0)
-  return n.props?.justifyContent === 'flex-end' ? text.padStart(minWidth) : text.padEnd(minWidth)
+  const cells = n.props?.justifyContent === 'flex-end' ? text.padStart(minWidth) : text.padEnd(minWidth)
+  return `${cells}${' '.repeat(Number(n.props?.marginRight ?? 0))}`
 }
 
 /** A line Box as a terminal shows it across `width` cells: its Texts left to right, its end Box (the one with flexGrow) flush right. */

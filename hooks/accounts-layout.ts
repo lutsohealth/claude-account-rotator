@@ -1,4 +1,4 @@
-import type { Account, RowPart, View } from '../types'
+import type { Account, Reading, RowPart, View } from '../types'
 import { HAS_FABLE_WEEK, LEAVE_FIVE_HOUR, SAME_RESET_MS, USED_CELLS, cellsOf, companyOf, fitLine1, hasFiveHour, hasNoFiveHour } from './model'
 import { isFableSpent, isWeekSpent, planName, resetAhead, statePart, trimEnd, usedParts, windowPct } from './model'
 import type { Reset } from './model'
@@ -87,15 +87,29 @@ export function columnsOf(view: View): { seat: number; org: number } {
 // ---------------------------------------------------------------- the seat line
 
 /**
- * The end of a seat line: what stands where `[ X ]` does (`blank` for a login that has none), and in the use slot. `cells`
- * is its width: END_CELLS, wider where the content is (a second press to remove, Sign in, signing in, Connecting Chrome).
+ * The end of a seat line: what stands in the Chrome slot (`absent` where Claude in Chrome is not in this window, so the line
+ * has no slot), where `[ X ]` does (`blank` for a login that has none), and in the use slot. `cells` is its width: END_CELLS,
+ * wider by the Chrome slot and its gap where Chrome is in the window, and where the content is (a second press to remove,
+ * Sign in, signing in, Connecting Chrome).
  */
 export type SeatEnd = {
+  chrome: 'absent' | 'blank' | 'in-use' | 'connecting' | 'connect'
   remove: 'blank' | 'ask' | 'confirm'
   use: 'use' | 'in-use' | 'connecting' | 'sign-in' | 'signing-in' | 'none'
   cells: number
 }
 
+/** The Chrome slot's cells, the width of its button `[ Connect Chrome ]`, and the cells between it and `[ X ]`. */
+export const CHROME_CELLS = '[ Connect Chrome ]'.length
+export const CHROME_GAP = 2
+
+const CHROME_TEXT: Record<SeatEnd['chrome'], string> = {
+  absent: '',
+  blank: '',
+  'in-use': '● Chrome in use',
+  connecting: '◌ Connecting…',
+  connect: '[ Connect Chrome ]',
+}
 const REMOVE_TEXT: Record<SeatEnd['remove'], string> = { blank: '', ask: '[ X ]', confirm: '[ Press again to remove ]' }
 const USE_TEXT: Record<SeatEnd['use'], string> = {
   use: '[ Use ]',
@@ -106,45 +120,66 @@ const USE_TEXT: Record<SeatEnd['use'], string> = {
   none: '',
 }
 
-/** The end block as text: the remove cells, one cell, then the use slot with its content on the right. */
-export function endText(end: Pick<SeatEnd, 'remove' | 'use'>): string {
-  return `${REMOVE_TEXT[end.remove].padEnd(REMOVE_CELLS)} ${USE_TEXT[end.use].padStart(USE_CELLS)}`
+/**
+ * The end block as text: the Chrome slot and its gap where Chrome is in the window, the remove cells, one cell, then the use
+ * slot with its content on the right. An end with no `chrome` has no slot.
+ */
+export function endText(end: Pick<SeatEnd, 'remove' | 'use'> & Partial<Pick<SeatEnd, 'chrome'>>): string {
+  const chrome = end.chrome === undefined || end.chrome === 'absent' ? '' : `${CHROME_TEXT[end.chrome].padStart(CHROME_CELLS)}${' '.repeat(CHROME_GAP)}`
+  return `${chrome}${REMOVE_TEXT[end.remove].padEnd(REMOVE_CELLS)} ${USE_TEXT[end.use].padStart(USE_CELLS)}`
 }
 
-/** What ends a login's seat line: its health and use decide the buttons it offers. */
+/**
+ * Whether Claude in Chrome is in this window, so every seat line has a Chrome slot and Accounts says what Chrome needs: this
+ * session has it (or a call told so, or an account is named for the extension, or a browser answered as one) and no call
+ * found it absent.
+ */
+export function isChromeShown(view: View): boolean {
+  return view.hasChrome !== false && (view.hasChrome === true || view.chromeAccountId !== undefined || (view.chromeAccountIds?.length ?? 0) > 0)
+}
+
+/** What stands in a login's Chrome slot: connecting as it, in use, a press to connect as it, or blank where a press is not on offer. */
+function chromeOf(view: View, a: Account): SeatEnd['chrome'] {
+  if (!isChromeShown(view)) return 'absent'
+  if (view.chromeConnecting === a.id) return 'connecting'
+  const link = view.chrome
+  if (link?.isPaired === true && (link.as ?? view.chromeAccountId) === a.id) return 'in-use'
+  const canTry = view.chromeConnecting === undefined && (!view.isSwitchBlocked || view.activeId === a.id)
+  return canTry ? 'connect' : 'blank'
+}
+
+/** What ends a login's seat line: its health and use decide the buttons it offers, and Chrome's state its Chrome slot. */
 function endOf(view: View, a: Account): SeatEnd {
   const health = view.health[a.id]?.kind
+  const chrome = chromeOf(view, a)
   const remove = a.slot === '' || health === 'logging-in' ? 'blank' : view.removing === a.id ? 'confirm' : 'ask'
   const use = ((): SeatEnd['use'] => {
     if (health === 'logging-in') return 'signing-in'
     if (health === 'login-needed') return 'sign-in'
-    if (a.id === view.activeId) return view.chromeConnecting === a.id ? 'connecting' : 'in-use'
+    if (a.id === view.activeId) return view.chromeConnecting === a.id ? (chrome === 'absent' ? 'connecting' : 'none') : 'in-use'
     return health === 'ok' ? 'use' : 'none'
   })()
-  return { remove, use, cells: [...endText({ remove, use })].length }
+  return { chrome, remove, use, cells: [...endText({ chrome, remove, use })].length }
 }
 
 /** A seat line: its parts, cut to leave its end block room, and the end block, which the pane places at the line's right. */
 export type SeatLine = { parts: RowPart[]; end: SeatEnd }
 
 /**
- * A login's seat line for a pane `width` wide: the seat word and the organization on the pane's columns, then Chrome where
- * the extension is signed in to it, then the state. Too long for the width less its end block and a gap, it shrinks as the
- * row's line 1 does (the failure's cause, the organization, the next try); the seat word and the end block never shrink.
- * `timeZone` names the clock's zone; the machine's own where none is named.
+ * A login's seat line for a pane `width` wide: the seat word and the organization on the pane's columns, then the state, so
+ * the state starts on one column on every line (Chrome is said in the end block's slot). Too long for the width less its end
+ * block and a gap, it shrinks as the row's line 1 does (the failure's cause, the organization, the next try); the seat word
+ * and the end block never shrink. `timeZone` names the clock's zone; the machine's own where none is named.
  */
 export function seatLine(view: View, a: Account, width: number, timeZone?: string): SeatLine {
   const columns = columnsOf(view)
   const [seat, org] = [seatWord(a, hasNoFiveHour(view, a.id)), orgWord(a)]
-  const state = statePart(view, a, timeZone)
-  const chrome: RowPart[] = view.chromeAccountId === a.id ? [{ text: 'Chrome' }, ...(state.length === 0 ? [] : [{ text: '  ' }])] : []
   const parts: RowPart[] = [
     { text: seat.padEnd(columns.seat) },
     // An empty organization has no part to shrink: the cut would draw an ellipsis where none stands.
     ...(org === '' ? [] : [{ text: org, shrink: 'company' as const }]),
     { text: ' '.repeat(Math.max(0, columns.org - [...org].length)) },
-    ...chrome,
-    ...state,
+    ...statePart(view, a, timeZone),
   ]
   const end = endOf(view, a)
   return { parts: fitLine1(parts, width - end.cells - LINE_GAP), end }
@@ -179,31 +214,60 @@ function withResets(left: RowPart[], reset: Reset | undefined, now: number, widt
   return [...left, pad, { text: RESETS }, { text: resetCounter(reset.at, now).padStart(COUNTER_CELLS) }]
 }
 
+/** Whether a login's usage line draws a Fable bar: its usage lists a Fable week, or its plan has one. */
+function hasFableBar(view: View, a: Account, r: Reading): boolean {
+  const plan = planName(a, hasNoFiveHour(view, a.id))
+  return r.fable !== undefined || (plan !== undefined && HAS_FABLE_WEEK.test(plan))
+}
+
 /**
- * A login's usage line: the week used, the Fable week used (cells kept blank on a plan with none, so the resets block holds
- * its column), the Fable reset in parentheses where it is not the week's, and the resets block, the Fable week's where the
- * week has no reset. With no reading, a dim line and no block. A failed read dims it.
+ * Whether a login's 5-hour window is drawn in the Fable cells of its usage line, with no 5h line of its own: it is known to
+ * have the window, is read, and draws no Fable bar to leave those cells to.
+ */
+function isFiveHourBesideWeek(view: View, a: Account): boolean {
+  const r = view.readings[a.id]
+  return r !== undefined && hasFiveHour(view, a.id) && !hasFableBar(view, a, r)
+}
+
+/**
+ * The 5-hour window in the Fable cells: its label padded to the Fable label's width so its bar starts where every Fable bar
+ * does, the window used (the warning tone from the line the rotation leaves at, a dim dash while unread), and its reset in
+ * parentheses.
+ */
+function fiveHourBesideWeek(r: Reading, now: number): RowPart[] {
+  const label = ` ${FIVE_HOUR_LABEL}`.padEnd(FABLE_LABEL.length)
+  const reset = resetAhead(r.fiveHour, now)
+  const spent = (windowPct(r.fiveHour, now) ?? 0) >= LEAVE_FIVE_HOUR
+  return [...usedParts(label, r.fiveHour, now, spent), ...(reset === undefined ? [] : [{ text: ` (${resetCounter(reset.at, now)})` }])]
+}
+
+/**
+ * A login's usage line: the week used, then the Fable week used (a Fable bar), or the 5-hour window where the login has one
+ * and no Fable bar, else cells kept blank so the resets block holds its column; the reset in parentheses where it is not the
+ * week's, and the resets block, the Fable week's where the week has no reset. With no reading, a dim line and no block. A
+ * failed read dims it.
  */
 export function usageLine(view: View, a: Account, now: number, width: number): RowPart[] {
   const r = view.readings[a.id]
   if (r === undefined) return [{ text: `${USAGE_LABEL} – no reading yet`, tone: 'dim' }]
-  const plan = planName(a, hasNoFiveHour(view, a.id))
-  const hasFable = r.fable !== undefined || (plan !== undefined && HAS_FABLE_WEEK.test(plan))
   const [week, fableReset] = [resetAhead(r.sevenDay, now), resetAhead(r.fable, now)]
   const isOwnReset = week !== undefined && fableReset !== undefined && Math.abs(fableReset.at - week.at) >= SAME_RESET_MS
-  const fable: RowPart[] = hasFable
+  const second: RowPart[] = hasFableBar(view, a, r)
     ? [...usedParts(FABLE_LABEL, r.fable, now, isFableSpent(r, now)), ...(isOwnReset ? [{ text: ` (${resetCounter(fableReset.at, now)})` }] : [])]
-    : [{ text: ' '.repeat(`${FABLE_LABEL} `.length + USED_CELLS) }]
-  const line = withResets([...usedParts(USAGE_LABEL, r.sevenDay, now, isWeekSpent(r, now, view.weekLeave)), ...fable], week ?? fableReset, now, width)
+    : isFiveHourBesideWeek(view, a)
+      ? fiveHourBesideWeek(r, now)
+      : [{ text: ' '.repeat(`${FABLE_LABEL} `.length + USED_CELLS) }]
+  const line = withResets([...usedParts(USAGE_LABEL, r.sevenDay, now, isWeekSpent(r, now, view.weekLeave)), ...second], week ?? fableReset, now, width)
   return isFailedRead(view, a) ? dimmed(line) : line
 }
 
 /**
- * A login's 5-hour line, where it is known to have the window (hasFiveHour): the window used and its resets block, aligned
- * with the usage line's, in the warning tone from the line the rotation leaves at; a dim `5h –` while unread. A failed read dims it.
+ * A login's 5-hour line, where it is known to have the window (hasFiveHour) and its usage line has a Fable bar to keep the
+ * cells of (else the window is drawn there): the window used and its resets block, aligned with the usage line's, in the
+ * warning tone from the line the rotation leaves at; a dim `5h –` while unread. A failed read dims it.
  */
 export function fiveHourLine(view: View, a: Account, now: number, width: number): RowPart[] | undefined {
-  if (!hasFiveHour(view, a.id)) return undefined
+  if (!hasFiveHour(view, a.id) || isFiveHourBesideWeek(view, a)) return undefined
   const w = view.readings[a.id]?.fiveHour
   if (w === undefined) return [{ text: `${FIVE_HOUR_LABEL} –`, tone: 'dim' }]
   const used = usedParts(FIVE_HOUR_LABEL.padEnd(USAGE_LABEL.length), w, now, (windowPct(w, now) ?? 0) >= LEAVE_FIVE_HOUR)

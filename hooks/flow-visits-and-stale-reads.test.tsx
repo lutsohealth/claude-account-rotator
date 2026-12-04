@@ -176,7 +176,6 @@ async function owedVisit90($: Engine, on: On, from: string, to: string, o: { ref
   w.beforeEnv = () => visit
   w.chrome.extensions.push(o.isThree === true ? SLOT3 : SLOT2)
   const pane = await mountPane($)
-  await pane.press({ key: 'chrome-others' })
   await clock.settle()
   await pane.redraw()
   void pane.press({ key: o.isThree === true ? 'chrome-try-3' : 'chrome-try-2' })
@@ -311,7 +310,6 @@ async function lateDrop90($: Engine, on: On, end: string): Promise<number> {
   w.beforeEnv = () => visit
   w.chrome.extensions.push(SLOT3)
   const pane = await mountPane($)
-  await pane.press({ key: 'chrome-others' })
   await clock.settle()
   await pane.redraw()
   void pane.press({ key: 'chrome-try-3' })
@@ -425,7 +423,6 @@ async function owedVisitStart90($: Engine, w: World, store: Map<string, unknown>
   w.beforeEnv = () => visit
   w.chrome?.extensions.push(SLOT2)
   const pane = await mountPane($)
-  await pane.press({ key: 'chrome-others' })
   await clock.settle()
   await pane.redraw()
   void pane.press({ key: 'chrome-try-2' })
@@ -560,7 +557,6 @@ test('90-M: after a carry-on submit that throws, a later Connect visit with a ca
   w.beforeEnv = () => visit
   w.chrome.extensions.push(SLOT3)
   const pane = await mountPane($)
-  await pane.press({ key: 'chrome-others' })
   await clock.settle()
   await pane.redraw()
   void pane.press({ key: 'chrome-try-3' })
@@ -627,7 +623,6 @@ async function cutVisit95($: Engine, w: World, store: Map<string, unknown>, cloc
   w.beforeEnv = () => visit
   w.chrome?.extensions.push(SLOT2)
   const pane = await mountPane($)
-  await pane.press({ key: 'chrome-others' })
   await clock.settle()
   await pane.redraw()
   void pane.press({ key: 'chrome-try-2' })
@@ -1040,7 +1035,6 @@ test('90-U3: a connect the refresh guard ends before a visit opens, with a carry
   w.keychain['Claude Code-credentials'] = blob('tok-1', clock.now() + 5 * 60_000)
   w.chrome.extensions.push(SLOT2)
   const pane = await mountPane($)
-  await pane.press({ key: 'chrome-others' })
   await clock.settle()
   await pane.redraw()
   void pane.press({ key: 'chrome-try-2' })
@@ -1074,7 +1068,6 @@ async function guardedConnectWithStop110($: Engine, on: On) {
   w.keychain['Claude Code-credentials'] = blob('tok-1', clock.now() + 5 * 60_000)
   w.chrome.extensions.push(SLOT2)
   const pane = await mountPane($)
-  await pane.press({ key: 'chrome-others' })
   await clock.settle()
   await pane.redraw()
   let open: () => void = () => undefined
@@ -1128,7 +1121,6 @@ test('90-U6: a Connect visit whose forward move landed and which then throws, wi
   const owed = whats(stopLogOf(store, w)).some(what => what.startsWith('no login left'))
   w.chrome.extensions.push(SLOT2)
   const pane = await mountPane($)
-  await pane.press({ key: 'chrome-others' })
   await clock.settle()
   await pane.redraw()
   void pane.press({ key: 'chrome-try-2' })
@@ -1184,7 +1176,6 @@ test('111-D: a Connect visit that ends with no carry-on owed sends its line, tho
   w.beforeEnv = () => visit
   w.chrome.extensions.push(SLOT2)
   const pane = await mountPane($)
-  await pane.press({ key: 'chrome-others' })
   await clock.settle()
   await pane.redraw()
   void pane.press({ key: 'chrome-try-2' })
@@ -1260,7 +1251,6 @@ test('111-R: a Connect visit whose forward move the policy refuses opens no visi
   w.chrome.extensions.push(SLOT2)
   const sets = w.envSets.length
   const pane = await mountPane($)
-  await pane.press({ key: 'chrome-others' })
   await clock.settle()
   await pane.redraw()
   void pane.press({ key: 'chrome-try-2' })
@@ -3588,7 +3578,6 @@ test('MOVE-LOG: a move by a Claude in Chrome visit leaves "moved to N (by a Clau
   // The extension signs in as login 2: a Connect visit to login 2 is the only way the session moves here.
   w.chrome.extensions.push(SLOT2)
   const pane = await mountPane($)
-  await pane.press({ key: 'chrome-others' })
   await clock.settle()
   await pane.redraw()
   await pane.press({ key: 'chrome-try-2' })

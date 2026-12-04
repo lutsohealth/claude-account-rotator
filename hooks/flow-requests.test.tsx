@@ -2668,7 +2668,6 @@ test('with every login spent, Connect\'s visit to the extension\'s login leaves 
   // Chrome opens in a second profile, signed in to login 2's account, and the person connects it there.
   w.chrome.extensions.push(SLOT2)
   const pane = await mountPane($)
-  await pane.press({ key: 'chrome-others' })
   await clock.settle()
   await pane.redraw()
   await pane.press({ key: 'chrome-try-2' })
