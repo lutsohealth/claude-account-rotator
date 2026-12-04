@@ -1111,7 +1111,7 @@ async function setChromeAccount($: Host, id: string | undefined): Promise<void> 
   await setView($, v => ({ ...v, chromeAccountId: id }))
 }
 
-/** A Chrome extension answered as `id`, or none did, or the account is gone: the Chrome box lists it, or not, for every session. */
+/** A Chrome extension answered as `id`, or none did, or the account is gone: Accounts keys its Connect Chrome button as answered, or not, for every session. */
 async function noteChromeAccount($: Host, id: string, isSeen: boolean): Promise<void> {
   const stored = await $.store.get('chrome-accounts')
   const before = Array.isArray(stored) ? stored.filter((x): x is string => typeof x === 'string') : []
@@ -3373,7 +3373,7 @@ async function learnChrome($: Host, account: Account): Promise<void> {
 
 /**
  * What an answer tells, Claude in Chrome having connected as `as`: whether the
- * session has it, how its connection stands, whether the Chrome box lists the
+ * session has it, how its connection stands, whether a browser answered as the
  * account, and, a browser answering, the extension's account. A guess at
  * Claude Code's login that finds none is kept, so it is not tried again.
  */
@@ -3560,17 +3560,16 @@ function connectChrome($: Host, isQuiet = false, tryId?: string): Promise<Chrome
 }
 
 /**
- * Use for Chrome, on an account a browser answered as, or Try to connect, on
- * another: Claude in Chrome connects as the account, which once a browser
- * answers there is the extension's, in this session now and in every session
- * from now on. Where none answers, the Chrome box lists it no more, and Claude
- * in Chrome connects again as the account picked before.
+ * Connect Chrome, on a login in Accounts: Claude in Chrome connects as the
+ * account, which once a browser answers there is the extension's, in this
+ * session now and in every session from now on. Where none answers, the
+ * account is listed as none answered, and Claude in Chrome connects again as
+ * the account picked before.
  */
 async function tryChromeAccount($: Host, id: string): Promise<void> {
   const answer = await connectChrome($, false, id)
   const picked = (await getView($)).chromeAccountId
-  if (answer === 'paired') await setView($, v => ({ ...v, isChromeOthersShown: false }))
-  else if ((answer === 'unpaired' || answer === 'failed') && picked !== undefined && picked !== id) await connectChrome($)
+  if ((answer === 'unpaired' || answer === 'failed') && picked !== undefined && picked !== id) await connectChrome($)
 }
 
 async function connectingChrome(
@@ -3631,7 +3630,7 @@ async function connectingChrome(
   if (isVisit) await leaveVisit($, from)
   if (!isQuiet && answer === 'paired') tell($, `Claude in Chrome is connected as ${claudeAccount(target, view.accounts)}.`)
   // The host's notice shows 3 lines of 40 columns and cuts the rest: the step and the account fit whole for an email up
-  // to 39 characters (puma-9arph.99). The band and the Chrome box say the rest: restart Chrome, the account gone back to.
+  // to 39 characters (puma-9arph.99). The band and Accounts say the rest: restart Chrome, the account gone back to.
   if (!isQuiet && answer === 'unpaired') {
     tell($, `No Chrome extension answers as ${label(target, view.accounts)}. Check its Claude extension is signed in.`)
   }
@@ -3982,7 +3981,6 @@ function actions($: Host): Actions {
     setWeekLeave: weekLeave => background(setWeekLeave($, weekLeave)),
     setLaunchOn: launchOn => background(setLaunchOn($, launchOn)),
     tryChromeAccount: id => background(tryChromeAccount($, id)),
-    toggleChromeOthers: () => background(setView($, v => ({ ...v, isChromeOthersShown: !v.isChromeOthersShown }))),
     connectChrome: () => background(connectChrome($)),
     setDemo: on => background(setView($, v => ({ ...v, demo: on }))),
   }

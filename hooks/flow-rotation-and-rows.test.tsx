@@ -2920,17 +2920,16 @@ test('before the rotation moves the session off Claude Code\'s login, Claude in 
   await clock.advance(61_000)
   const pane = await mountPane($)
   // C5: the plan by its name; a max with a 5-hour window is Max.
-  expect(await aboutSeat($, 'one@example.com', await pane.drawn())).toBe('Max · Org · Chrome')
-  expect(await pane.find({ type: 'Text', text: 'Active Claude extension accounts from your Chrome windows:' })).toBeDefined()
-  expect((await pane.find({ key: 'chrome-row-1' }))?.text).toMatch(/● in use$/)
+  expect(await aboutSeat($, 'one@example.com', await pane.drawn())).toBe('Max · Org')
+  expect((await pane.find({ key: 'chrome-1' }))?.text).toBe('● Chrome in use')
   expect(await pane.find({ key: 'chrome-use-1' })).toBeUndefined()
-  // No Chrome extension has answered as login 2: it waits behind Other accounts.
-  expect(await pane.find({ key: 'chrome-row-2' })).toBeUndefined()
-  expect((await pane.find({ key: 'chrome-others' }))?.text).toBe('▸ Other accounts')
+  // No Chrome extension has answered as login 2: its button is the try one.
+  expect((await pane.find({ key: 'chrome-try-2' }))?.text).toBe('Connect Chrome')
+  expect(await pane.find({ key: 'chrome-use-2' })).toBeUndefined()
   await pane.unmount()
 })
 
-test('a Chrome opened later on an account the box hasn\'t listed is a press away: Other accounts lists the rest, and Try to connect connects there and lists it, the one before with Use for Chrome', async ($, on) => {
+test('a Chrome opened later on an account no browser answered as is a press away: Connect Chrome connects there and keys it as answered, the one before too', async ($, on) => {
   const w = fresh()
   w.chrome = { extensions: [''] }
   w.keychain['Claude Code-credentials'] = blob('tok-1')
@@ -2942,15 +2941,13 @@ test('a Chrome opened later on an account the box hasn\'t listed is a press away
   // As it opened: connected on login 1, where the session is, and a browser answered there.
   expect(w.chromeAsked).toEqual([''])
   const pane = await mountPane($)
-  expect((await pane.find({ key: 'chrome-row-1' }))?.text).toMatch(/● in use$/)
-  expect(await pane.find({ key: 'chrome-row-2' })).toBeUndefined()
+  expect((await pane.find({ key: 'chrome-1' }))?.text).toBe('● Chrome in use')
+  expect((await pane.find({ key: 'chrome-2' }))?.text).toBe('Connect Chrome')
   // Chrome opens in a second profile, signed in to login 2's account.
   w.chrome.extensions.push(SLOT2)
-  await pane.press({ key: 'chrome-others' })
   await clock.settle()
   await pane.redraw()
-  expect((await pane.find({ key: 'chrome-others' }))?.text).toBe('▾ Other accounts')
-  expect((await pane.find({ key: 'chrome-try-2' }))?.text).toBe('Try to connect')
+  expect((await pane.find({ key: 'chrome-try-2' }))?.text).toBe('Connect Chrome')
   await pane.press({ key: 'chrome-try-2' })
   await clock.settle()
   expect(slots(w)).toEqual([SLOT2])
@@ -2959,12 +2956,11 @@ test('a Chrome opened later on an account the box hasn\'t listed is a press away
   expect(w.chromeAsked).toEqual(['', SLOT2])
   expect(w.toasts).toContain('Claude in Chrome is connected as Claude account two@example.com.')
   expect(slots(w)).toEqual([SLOT2, ''])
-  // Kept in the store every session reads: both listed from now on, login 2 in use, none left behind the press.
+  // Kept in the store every session reads: both answered from now on, login 2 in use.
   await clock.advance(61_000)
   await pane.redraw()
-  expect((await pane.find({ key: 'chrome-row-2' }))?.text).toMatch(/● in use$/)
-  expect((await pane.find({ key: 'chrome-use-1' }))?.text).toBe('Use for Chrome')
-  expect(await pane.find({ key: 'chrome-others' })).toBeUndefined()
+  expect((await pane.find({ key: 'chrome-2' }))?.text).toBe('● Chrome in use')
+  expect((await pane.find({ key: 'chrome-use-1' }))?.text).toBe('Connect Chrome')
   await pane.unmount()
 })
 
@@ -2989,7 +2985,7 @@ test('99-A: the notice that no Chrome extension answers shows its step and accou
   expect([noticeLines(NO_BROWSER_TWO).length <= 3, noticeLines(longest).length <= 3, noticeLines(longest).every(l => l.length <= 40)]).toEqual([true, true, true])
 })
 
-test('Try to connect as an account no Chrome answers as changes nothing: the box keeps the accounts that answered, lists none that didn\'t as active, and Claude in Chrome goes back to the one picked before', async ($, on) => {
+test('Connect Chrome on a login no Chrome answers as changes nothing: the logins that answered keep their key, the login in use stays so, and Claude in Chrome goes back to the one picked before', async ($, on) => {
   const w = fresh()
   w.chrome = { extensions: [''] }
   w.keychain['Claude Code-credentials'] = blob('tok-1')
@@ -2999,10 +2995,7 @@ test('Try to connect as an account no Chrome answers as changes nothing: the box
   const clock = world(on, w, { ...TWO_LOGINS, 'chrome-account': '1' })
   await start($, clock)
   const pane = await mountPane($)
-  await pane.press({ key: 'chrome-others' })
-  await clock.settle()
-  await pane.redraw()
-  expect(await pane.find({ type: 'Text', text: 'No Chrome extension is known to answer as these:' })).toBeDefined()
+  expect((await pane.find({ key: 'chrome-try-2' }))?.text).toBe('Connect Chrome')
   await pane.press({ key: 'chrome-try-2' })
   await clock.settle()
   expect(slots(w)).toEqual([SLOT2])
@@ -3015,23 +3008,18 @@ test('Try to connect as an account no Chrome answers as changes nothing: the box
   expect(w.commands).toEqual(['/mcp reconnect claude-in-chrome', '/mcp reconnect claude-in-chrome'])
   expect(w.chromeAsked).toEqual(['', SLOT2, ''])
   expect(w.toasts).toContain('Claude in Chrome is connected as Claude account one@example.com.')
-  // Kept in the store every session reads: login 1 still picked, listed and in use; login 2 only behind Other accounts.
+  // Kept in the store every session reads: login 1 still picked and in use; login 2 still offers the try button.
   await clock.advance(61_000)
   await pane.redraw()
-  expect((await pane.find({ key: 'chrome-row-1' }))?.text).toMatch(/● in use$/)
-  expect(await pane.find({ key: 'chrome-try-2' })).toBeDefined()
-  await pane.press({ key: 'chrome-others' })
-  await clock.settle()
-  await pane.redraw()
-  expect(await pane.find({ key: 'chrome-row-2' })).toBeUndefined()
+  expect((await pane.find({ key: 'chrome-1' }))?.text).toBe('● Chrome in use')
+  expect((await pane.find({ key: 'chrome-try-2' }))?.text).toBe('Connect Chrome')
+  expect(await pane.find({ key: 'chrome-use-2' })).toBeUndefined()
   expect((await pane.find({ key: 'head-1' }))?.text).toBe('one@example.com')
-  expect((await pane.find({ key: 'seat-1' }))?.text).toMatch(/Chrome/)
   expect((await pane.find({ key: 'head-2' }))?.text).toBe('two@example.com')
-  expect((await pane.find({ key: 'seat-2' }))?.text).not.toMatch(/Chrome/)
   await pane.unmount()
 })
 
-test('Use for Chrome on a listed account whose Chrome has closed since finds no browser: the box lists it no more, Try to connect under Other accounts, and Claude in Chrome goes back to the one picked before', async ($, on) => {
+test('Connect Chrome on a login whose Chrome has closed since finds no browser: its key goes back to the try one, and Claude in Chrome goes back to the one picked before', async ($, on) => {
   const w = fresh()
   w.chrome = { extensions: ['', SLOT2] }
   w.keychain['Claude Code-credentials'] = blob('tok-1')
@@ -3041,9 +3029,8 @@ test('Use for Chrome on a listed account whose Chrome has closed since finds no 
   const clock = world(on, w, { ...TWO_LOGINS, 'chrome-account': '1', 'chrome-accounts': ['1', '2'] })
   await start($, clock)
   const pane = await mountPane($)
-  expect((await pane.find({ key: 'chrome-row-1' }))?.text).toMatch(/● in use$/)
-  expect((await pane.find({ key: 'chrome-use-2' }))?.text).toBe('Use for Chrome')
-  expect(await pane.find({ key: 'chrome-others' })).toBeUndefined()
+  expect((await pane.find({ key: 'chrome-1' }))?.text).toBe('● Chrome in use')
+  expect((await pane.find({ key: 'chrome-use-2' }))?.text).toBe('Connect Chrome')
   // The Chrome profile signed in to login 2's account closes.
   w.chrome.extensions = ['']
   await pane.press({ key: 'chrome-use-2' })
@@ -3055,19 +3042,15 @@ test('Use for Chrome on a listed account whose Chrome has closed since finds no 
   expect(slots(w)).toEqual([SLOT2, ''])
   await clock.advance(36_000)
   expect(w.chromeAsked).toEqual(['', SLOT2, ''])
-  // Kept in the store every session reads: login 1 picked and in use, login 2 behind Other accounts, to try again.
+  // Kept in the store every session reads: login 1 picked and in use, login 2 offers the try button again.
   await clock.advance(61_000)
   await pane.redraw()
-  expect((await pane.find({ key: 'chrome-row-1' }))?.text).toMatch(/● in use$/)
-  expect(await pane.find({ key: 'chrome-row-2' })).toBeUndefined()
-  await pane.press({ key: 'chrome-others' })
-  await clock.settle()
-  await pane.redraw()
-  expect((await pane.find({ key: 'chrome-try-2' }))?.text).toBe('Try to connect')
+  expect((await pane.find({ key: 'chrome-1' }))?.text).toBe('● Chrome in use')
+  expect((await pane.find({ key: 'chrome-try-2' }))?.text).toBe('Connect Chrome')
   await pane.unmount()
 })
 
-test('a window opening while the picked account\'s Chrome is closed lists that account no more, and a browser call answered there lists it in use again', async ($, on) => {
+test('a window opening while the picked account\'s Chrome is closed says it is not in use, and a browser call answered there says it is in use again', async ($, on) => {
   const w = fresh()
   w.chrome = { extensions: [] }
   w.keychain['Claude Code-credentials'] = blob('tok-1')
@@ -3077,12 +3060,11 @@ test('a window opening while the picked account\'s Chrome is closed lists that a
   const clock = world(on, w, { ...TWO_LOGINS, 'chrome-account': '1', 'chrome-accounts': ['1', '2'] })
   await start($, clock)
   expect(w.chromeAsked).toEqual([''])
-  // Kept in the store every session reads: login 2, not checked, still listed.
+  // Kept in the store every session reads: login 2, not checked, still keyed as answered.
   await clock.advance(61_000)
   const pane = await mountPane($)
-  expect(await pane.find({ key: 'chrome-row-1' })).toBeUndefined()
-  expect((await pane.find({ key: 'chrome-use-2' }))?.text).toBe('Use for Chrome')
-  expect((await pane.find({ key: 'chrome-others' }))?.text).toBe('▸ Other accounts')
+  expect((await pane.find({ key: 'chrome-1' }))?.text).toBe('Connect Chrome')
+  expect((await pane.find({ key: 'chrome-use-2' }))?.text).toBe('Connect Chrome')
   expect(
     await pane.find({
       type: 'Text',
@@ -3094,7 +3076,7 @@ test('a window opening while the picked account\'s Chrome is closed lists that a
   expect((await browse($, 'tabs_context_mcp')).isError).toBeUndefined()
   await clock.advance(61_000)
   await pane.redraw()
-  expect((await pane.find({ key: 'chrome-row-1' }))?.text).toMatch(/● in use$/)
+  expect((await pane.find({ key: 'chrome-1' }))?.text).toBe('● Chrome in use')
   expect(await pane.find({ type: 'Text', text: /^⚠/ })).toBeUndefined()
   await pane.unmount()
 })
@@ -3109,7 +3091,7 @@ test('list_connected_browsers answering an empty list leaves Chrome unpaired and
   await browse($, 'list_connected_browsers')
   expect(store.get('chrome-accounts')).toEqual(['1'])
   const pane = await mountPane($)
-  expect((await pane.find({ key: 'chrome-row-1' }))?.text).toMatch(/● in use$/)
+  expect((await pane.find({ key: 'chrome-1' }))?.text).toBe('● Chrome in use')
   await pane.unmount()
 })
 
@@ -3129,7 +3111,7 @@ test('an empty list of browsers, with the extension\'s account named and the win
   expect({ slots: slots(w), commands: w.commands, submitted: w.submitted }).toEqual(before)
   expect(store.get('chrome-accounts')).toEqual(['2'])
   const pane = await mountPane($)
-  expect((await pane.find({ key: 'chrome-row-2' }))?.text).toMatch(/Use for Chrome$/)
+  expect((await pane.find({ key: 'chrome-use-2' }))?.text).toBe('Connect Chrome')
   await pane.unmount()
 })
 
@@ -3143,19 +3125,19 @@ test('only list_connected_browsers reads an empty list as no browser, and only a
     w.isChromeError = isError
     await browse($, tool)
     const pane = await mountPane($)
-    expect((await pane.find({ key: 'chrome-row-1' }))?.text).toMatch(/● in use$/)
+    expect((await pane.find({ key: 'chrome-1' }))?.text).toBe('● Chrome in use')
     await pane.unmount()
   }
 })
 
-test('puma-9arph.17: a note block after the list of browsers still counts the list: Connect at open finds the browser, and the Chrome box lists its account in use', async ($, on) => {
+test('puma-9arph.17: a note block after the list of browsers still counts the list: Connect at open finds the browser, and Accounts says its login has Chrome in use', async ($, on) => {
   const w = fresh()
   const store = await chromeWorld(w, [''])
   w.chromeNote = NOTE
   await start($, world(on, w, store))
   expect(w.chromeAsked).toEqual([''])
   const pane = await mountPane($)
-  expect((await pane.find({ key: 'chrome-row-1' }))?.text).toMatch(/● in use$/)
+  expect((await pane.find({ key: 'chrome-1' }))?.text).toBe('● Chrome in use')
   await pane.unmount()
 })
 
@@ -3185,8 +3167,9 @@ test('as a session opens it visits the extension\'s account, which has room, to 
   await band.unmount()
   // The visit is no switch: login 2's line says so, not "in use".
   const visiting = await mountPane($)
-  expect(await visiting.find({ type: 'Text', text: '◌ Connecting Chrome…' })).toBeDefined()
+  expect(await visiting.find({ type: 'Text', text: '◌ Connecting…' })).toBeDefined()
   expect(await visiting.find({ type: 'Text', text: '● in use' })).toBeUndefined()
+  expect(await visiting.find({ type: 'Text', text: '◌ Connecting Chrome…' })).toBeUndefined()
   await visiting.unmount()
   const held = await $.tool.check({ tool: 'mcp__claude-in-chrome__navigate', input: { url: 'https://example.com' } })
   expect(held.decision).toBe('deny')
@@ -3199,7 +3182,7 @@ test('as a session opens it visits the extension\'s account, which has room, to 
   expect(w.toasts.filter(t => /^Switched to/.test(t))).toEqual([])
   expect((await $.tool.check({ tool: 'mcp__claude-in-chrome__navigate', input: {} })).decision).toBe('allow')
   const pane = await mountPane($)
-  expect((await pane.find({ key: 'chrome-row-2' }))?.text).toMatch(/● in use$/)
+  expect((await pane.find({ key: 'chrome-2' }))?.text).toBe('● Chrome in use')
   await pane.unmount()
   // The connection stays login 2's on login 1.
   expect((await browse($, 'navigate', { url: 'https://example.com' })).isError).toBeUndefined()
@@ -3343,16 +3326,16 @@ test('a session Claude Code stops from switching, on another account than the ex
   await band.unmount()
   expect(w.envSets).toEqual([])
   expect(w.commands).toEqual([])
-  // Connected after all, the box says why the accounts behind Other accounts can't be tried here.
+  // Connected after all, Accounts says why the logins other than the one in use can't be tried here.
   await clock.advance(61_000)
   w.chrome.as = ''
   expect((await browse($, 'tabs_context_mcp')).isError).toBeUndefined()
   const pane = await mountPane($)
   expect(await pane.find({ key: 'chrome-use-2' })).toBeUndefined()
-  await pane.press({ key: 'chrome-others' })
   await clock.settle()
   await pane.redraw()
-  expect(await pane.find({ key: 'chrome-row-1' })).toBeDefined()
+  // Login 1's slot keeps its cells and offers no press, which would need a move.
+  expect((await pane.find({ key: 'chrome-1' }))?.text).toBe('')
   expect(await pane.find({ key: 'chrome-try-1' })).toBeUndefined()
   expect(
     await pane.find({
@@ -3374,7 +3357,7 @@ test('with no account named for the Chrome extension, a browser call that finds 
   const clock = world(on, w, TWO_LOGINS)
   await start($, clock)
   const called = await browse($, 'tabs_context_mcp')
-  expect(called.context?.[0]).toMatch(/^Claude in Chrome connected as Claude account two@example\.com and found no browser\. .* Ask the user to press Use for Chrome or Try to connect next to it under Chrome in the Claude accounts panel/)
+  expect(called.context?.[0]).toMatch(/^Claude in Chrome connected as Claude account two@example\.com and found no browser\. .* Ask the user to press Connect Chrome next to it in the Claude accounts panel/)
   const band = await mountBand($)
   expect(await band.find({ type: 'Text', text: '⚠ Claude in Chrome: which account is your Chrome extension signed in to?' })).toBeDefined()
   await band.press({ key: 'chrome-pick' })
@@ -3382,15 +3365,15 @@ test('with no account named for the Chrome extension, a browser call that finds 
   expect(w.panes).toEqual(['claude-accounts'])
   await band.unmount()
   const pane = await mountPane($)
-  expect(await pane.find({ type: 'Text', text: 'No Chrome extension found yet. Which account is yours signed in to?' })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: 'Press Connect Chrome on the account your Chrome extension is signed in to.' })).toBeDefined()
   expect(await pane.find({ key: 'chrome-try-2' })).toBeDefined()
   await pane.press({ key: 'chrome-try-1' })
   await clock.settle()
   expect(slots(w)).toEqual([''])
   await clock.advance(36_000)
   await pane.redraw()
-  expect((await pane.find({ key: 'chrome-row-1' }))?.text).toMatch(/● in use$/)
-  expect(await pane.find({ key: 'chrome-row-2' })).toBeUndefined()
+  expect((await pane.find({ key: 'chrome-1' }))?.text).toBe('● Chrome in use')
+  expect((await pane.find({ key: 'chrome-try-2' }))?.text).toBe('Connect Chrome')
   await pane.unmount()
   // Back on login 2, where the session was; Claude is told once that lands.
   expect(slots(w)).toEqual(['', SLOT2])
@@ -3437,19 +3420,19 @@ test('a browser answering as another account than the one picked for the extensi
   w.keychain[await keychainItem(SLOT2)] = blob('tok-2')
   w.usage['tok-1'] = [20, 40]
   w.usage['tok-2'] = [10, 30]
-  const clock = world(on, w, { ...TWO_LOGINS, 'chrome-account': '2' })
+  const store = new Map<string, unknown>(Object.entries({ ...TWO_LOGINS, 'chrome-account': '2' }))
+  const clock = world(on, w, store)
   // With no person at it, the session doesn't connect as it opens: the first browser call connects as login 1.
   await startHeadless($, clock)
   expect(w.envSets).toEqual([])
   expect((await browse($, 'tabs_context_mcp')).isError).toBeUndefined()
   await clock.advance(61_000)
   const pane = await mountPane($)
-  expect((await pane.find({ key: 'chrome-row-1' }))?.text).toMatch(/● in use$/)
-  // Login 2, picked but never answered as, isn't listed as active: it waits behind Other accounts.
-  expect(await pane.find({ key: 'chrome-row-2' })).toBeUndefined()
-  expect((await pane.find({ key: 'chrome-others' }))?.text).toBe('▸ Other accounts')
+  expect((await pane.find({ key: 'chrome-1' }))?.text).toBe('● Chrome in use')
+  // Login 2, picked but never answered as, offers the try button.
+  expect((await pane.find({ key: 'chrome-try-2' }))?.text).toBe('Connect Chrome')
   // Still the account new sessions connect as.
-  expect(await pane.find({ type: 'Text', text: 'Chrome' })).toBeDefined()
+  expect(store.get('chrome-account')).toBe('2')
   await pane.unmount()
 })
 
@@ -3462,7 +3445,7 @@ test('a guess at Claude Code\'s login that finds no browser leaves the extension
   expect(w.chromeAsked).toEqual([''])
   expect(w.toasts.filter(t => /^Claude in Chrome connects as/.test(t))).toEqual([])
   const pane = await mountPane($)
-  expect(await pane.find({ type: 'Text', text: 'No Chrome extension found yet. Which account is yours signed in to?' })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: 'Press Connect Chrome on the account your Chrome extension is signed in to.' })).toBeDefined()
   // Back on login 1 and off it again: no second guess.
   await pane.press({ key: 'use-1' })
   await clock.settle()
@@ -3484,7 +3467,7 @@ test('a session that a guess at Claude Code\'s login found no browser for before
   expect(w.chromeAsked).toEqual([])
 })
 
-test('a session without Claude in Chrome is asked once, and its pane has no Chrome box', async ($, on) => {
+test('a session without Claude in Chrome is asked once, and its pane has no Chrome slot or Chrome words', async ($, on) => {
   const w = fresh()
   await spentOne(w)
   const clock = world(on, w, TWO_LOGINS)
@@ -3499,7 +3482,7 @@ test('a session without Claude in Chrome is asked once, and its pane has no Chro
   expect(w.envSets).toHaveLength(3)
   expect(w.chromeAsked).toEqual([''])
   await pane.redraw()
-  expect(await pane.find({ key: 'chrome-row-1' })).toBeUndefined()
+  expect(await pane.find({ key: 'chrome-1' })).toBeUndefined()
   expect(await pane.find({ text: /Chrome/ })).toBeUndefined()
   await pane.unmount()
 })
@@ -5471,7 +5454,7 @@ async function chromeWorld(w: World, extensions?: string[]): Promise<Map<string,
   return new Map<string, unknown>(Object.entries({ ...TWO_LOGINS, 'chrome-account': '1' }))
 }
 
-test('puma-9arph.9 hasChrome: after /clear a session without Claude in Chrome still says Chrome is not available here', async ($, on) => {
+test('puma-9arph.9 hasChrome: after /clear a session without Claude in Chrome still has no Chrome slot on any login', async ($, on) => {
   const w = fresh()
   const store = await chromeWorld(w)
   const s = clearable(on)
@@ -5481,8 +5464,8 @@ test('puma-9arph.9 hasChrome: after /clear a session without Claude in Chrome st
   expect(s.view()?.hasChrome, 'Connect at open found no Claude in Chrome').toBe(false)
   await clearSession($, clock, s.clear)
   const pane = await mountPane($)
-  const shown = await pane.find({ type: 'Text', text: 'Not available in this window.' })
-  expect(['hasChrome, the pane after /clear', s.view()?.hasChrome, shown !== undefined]).toEqual(['hasChrome, the pane after /clear', false, true])
+  const slotShown = (await pane.find({ key: 'chrome-1' })) !== undefined || (await pane.find({ key: 'chrome-try-1' })) !== undefined
+  expect(['hasChrome, the pane after /clear', s.view()?.hasChrome, slotShown]).toEqual(['hasChrome, the pane after /clear', false, false])
   await pane.unmount()
 })
 
@@ -5498,13 +5481,13 @@ test('puma-9arph.9 chrome: after /clear a session paired at open still shows Chr
   await clearSession($, clock, s.clear)
   expect(['hasChrome and chrome after /clear', s.view()?.hasChrome, s.view()?.chrome]).toEqual(['hasChrome and chrome after /clear', ...before])
   const pane = await mountPane($)
-  expect((await pane.find({ key: 'chrome-row-1' }))?.text).toMatch(/● in use$/)
+  expect((await pane.find({ key: 'chrome-1' }))?.text).toBe('● Chrome in use')
   expect(await pane.find({ key: 'chrome-use-1' })).toBeUndefined()
   await pane.unmount()
 })
 
-// The connection made before /clear is login 1's: a Try to connect as login 2 must reconnect, or login 1's browser answers.
-test('puma-9arph.9 chrome: after /clear Try to connect reconnects Claude in Chrome, so no other login\'s browser answers for it', async ($, on) => {
+// The connection made before /clear is login 1's: a Connect Chrome as login 2 must reconnect, or login 1's browser answers.
+test('puma-9arph.9 chrome: after /clear Connect Chrome reconnects Claude in Chrome, so no other login\'s browser answers for it', async ($, on) => {
   const w = fresh()
   const store = await chromeWorld(w, [''])
   const s = clearable(on)
@@ -5513,7 +5496,6 @@ test('puma-9arph.9 chrome: after /clear Try to connect reconnects Claude in Chro
   await start($, clock)
   await clearSession($, clock, s.clear)
   const pane = await mountPane($)
-  await pane.press({ key: 'chrome-others' })
   await clock.settle()
   await pane.redraw()
   await pane.press({ key: 'chrome-try-2' })
@@ -5535,7 +5517,6 @@ test('puma-9arph.9 chromeConnecting: a /clear during Connect keeps the connectin
   on('classic.SessionStart', () => ({}))
   await start($, clock)
   const pane = await mountPane($)
-  await pane.press({ key: 'chrome-others' })
   await clock.settle()
   await pane.redraw()
   await pane.press({ key: 'chrome-try-2' })
@@ -5561,7 +5542,6 @@ test('puma-9arph.9 a Connect that ends between the reset and classic.SessionStar
   on('classic.SessionStart', () => ({}))
   await start($, clock)
   const pane = await mountPane($)
-  await pane.press({ key: 'chrome-others' })
   await clock.settle()
   await pane.redraw()
   await pane.press({ key: 'chrome-try-2' })
@@ -5588,7 +5568,6 @@ test('puma-9arph.9 a Connect that finds Claude in Chrome gone between the reset 
   await start($, clock)
   expect(s.view()?.hasChrome).toBe(true)
   const pane = await mountPane($)
-  await pane.press({ key: 'chrome-others' })
   await clock.settle()
   await pane.redraw()
   await pane.press({ key: 'chrome-try-2' })
@@ -6166,7 +6145,7 @@ test('Review F2 gap: a write onto the reset view before the hook runs leaves the
 
 /**
  * What the seat line of the first login under `email` (the first login drawn where none is named) says before its state:
- * its seat word, organization and Chrome, each trimmed, joined with ` · `. Reads the pane `drawn` gives, else a pane of its own.
+ * its seat word and organization, each trimmed, joined with ` · `. Reads the pane `drawn` gives, else a pane of its own.
  */
 async function aboutSeat($: Engine, email?: string, drawn?: unknown): Promise<string | undefined> {
   const pane = drawn === undefined ? await mountPane($) : undefined
@@ -6176,7 +6155,7 @@ async function aboutSeat($: Engine, email?: string, drawn?: unknown): Promise<st
   const seat = group === undefined ? undefined : drawnKeyed(group, 'seat-')[0]
   if (seat === undefined) return `(no row for ${email})`
   const texts = (seat.children ?? []).filter(c => (c as DrawnNode).type === 'Text').map(rawText)
-  const words = [texts[0] ?? '', texts[1] ?? '', texts.includes('Chrome') ? 'Chrome' : ''].map(word => word.trim()).filter(word => word !== '')
+  const words = [texts[0] ?? '', texts[1] ?? ''].map(word => word.trim()).filter(word => word !== '')
   return words.length === 0 ? undefined : words.join(' · ')
 }
 

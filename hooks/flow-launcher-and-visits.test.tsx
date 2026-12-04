@@ -519,7 +519,6 @@ test('86-A1: a carry-on owed waits while a Connect visit runs, and goes once at 
   w.beforeEnv = () => visit
   w.chrome.extensions.push(SLOT2)
   const pane = await mountPane($)
-  await pane.press({ key: 'chrome-others' })
   await clock.settle()
   await pane.redraw()
   void pane.press({ key: 'chrome-try-2' })
@@ -550,7 +549,6 @@ test('86-A2: a carry-on owed whose clearing write is held while a Connect visit 
   await clock.advance(Date.parse('2026-10-12T12:02:00Z') - clock.now())
   w.chrome.extensions.push(SLOT2)
   const pane = await mountPane($)
-  await pane.press({ key: 'chrome-others' })
   await clock.settle()
   await pane.redraw()
   let endVisit = () => {}
@@ -806,7 +804,6 @@ async function stopThenPane($: Engine, world: Awaited<ReturnType<typeof chromeVi
   await settleReal(world.clock)
   const armed = [world.last()?.activeId, whats(stopLogOf(world.store, world.w)).includes('carry-on armed')]
   const pane = await mountPane($)
-  await pane.press({ key: 'chrome-others' })
   await settleReal(world.clock)
   await pane.redraw()
   return { pane, armed }
@@ -893,7 +890,6 @@ async function heldBehindQueued($: Engine, on: On, answer: 'drop' | 'reject' | '
   w.beforeEnv = () => visit
   w.chrome.extensions.push(SLOT2)
   const pane = await mountPane($)
-  await pane.press({ key: 'chrome-others' })
   await clock.settle()
   await pane.redraw()
   void pane.press({ key: 'chrome-try-2' })
@@ -1065,7 +1061,6 @@ test('91-E: a carry-on turned away behind a queued submit is not sent where the 
 async function droppedDuringVisit($: Engine, on: On, end: 'lands' | 'refused') {
   const { w, store, clock, settle, note, visitEnds, first, isTurnedAway, last } = await turnedAwayOnThree($, on)
   const pane = await mountPane($)
-  await pane.press({ key: 'chrome-others' })
   await clock.settle()
   await pane.redraw()
   let release = () => {}
@@ -1190,7 +1185,6 @@ async function visitTailWorld($: Engine, on: On, noteAs: '2' | '3') {
   await $.classic.StopFailure(PLAIN)
   await settleReal(clock)
   const pane = await mountPane($)
-  await pane.press({ key: 'chrome-others' })
   await clock.advance(60_000)
   await settleReal(clock)
   await $.turn.start({ text: w.submitted[0] ?? '', turnId: '89-first-carry-on' })
@@ -1231,7 +1225,7 @@ test('89-B: a Connect visit that moves and throws sends the carry-on a stop hand
   expect((r.k.sentAt.at(-1) ?? 0) - (r.k.backAt ?? Infinity), 'sent SETTLE_MS after the move back').toBeGreaterThanOrEqual(35_000)
 })
 
-test('89-H: a carry-on a visit that moves held is not sent during the visit Use for Chrome starts after it (puma-9arph.89)', async ($, on) => {
+test('89-H: a carry-on a visit that moves held is not sent during the visit Connect Chrome starts after it (puma-9arph.89)', async ($, on) => {
   const r = await visitTailWorld($, on, '3')
   void r.pane.press({ key: 'chrome-try-3' })
   await settleReal(r.clock)

@@ -189,12 +189,6 @@ test('the columns hold across the pane, not just inside one email\'s group', () 
 
 // ---------------------------------------------------------------- the seat line
 
-test('the seat line names Chrome before the state, two spaces apart', () => {
-  const view = viewOf([PERSONAL, LUTSO], { chromeAccountId: '3' })
-  expect(text(seatLine(view, LUTSO, WIDTH, 'UTC').parts)).toBe(`${'Standard'.padEnd(8 + 3)}${'Lutso'.padEnd(8 + 2)}Chrome  updated 16:34`)
-  expect(text(seatLine(view, PERSONAL, WIDTH, 'UTC').parts)).toBe(`${'Ultra'.padEnd(8 + 3)}${'Personal'.padEnd(8 + 2)}updated 16:34`)
-})
-
 test('the state keeps its tone: a sign-in needed and a failed read are warnings', () => {
   const failure = { why: 'the usage call answered HTTP 429 (retry after 60 s)', at: READ_AT + 5 * MINUTE }
   const view = viewOf([PERSONAL, LUTSO], { health: { '2': { kind: 'ok' }, '3': { kind: 'login-needed', why: 'sign-in expired' } }, checkErrors: { '2': failure } })
@@ -402,6 +396,106 @@ test('a 5-hour window with no reset ahead draws no block', () => {
   const view = withFiveHour(20, ahead(0, 0, 0))
   const line = text(fiveHourLine(view, LUTSO, NOW, WIDTH) ?? [])
   expect(line).not.toContain('resets')
+})
+
+// ---------------------------------------------------------------- the 5-hour window in the Fable cells
+
+const FIVE_HOUR_PREFIX = 'usage ▱▱▱▱▱▱▱▱▱▱   1% 5h    ▰▱▱▱▱▱▱▱▱▱   5% (4h 36m)'
+
+/** A Team login whose usage lists no Fable week, read with a week 1% used and, where `fiveHour` is given, that 5-hour window. */
+function teamWithoutFable(fiveHour: { pct: number; resetsAt?: string } | undefined, change: Partial<View> = {}): View {
+  const view = viewOf([LUTSO], { noFiveHour: { '3': false }, ...change })
+  const reading = { sevenDay: { pct: 1, resetsAt: ahead(0, 9, 16) }, ...(fiveHour === undefined ? {} : { fiveHour }), at: READ_AT }
+  return { ...view, readings: { '3': reading } }
+}
+
+/** The columns a line's bars start on. */
+const barColumns = (line: string) => [...line.matchAll(/[▰▱]{10}/g)].map(m => m.index)
+
+test('a login with a 5-hour window and no Fable bar draws the window in the Fable cells, its reset in parentheses, and no 5h line of its own', () => {
+  const view = teamWithoutFable({ pct: 5, resetsAt: ahead(0, 4, 36) })
+  const line = text(usageLine(view, LUTSO, NOW, WIDTH))
+  expect(line.startsWith(FIVE_HOUR_PREFIX)).toBe(true)
+  expect(line.slice(END_COLUMN)).toBe('resets  9h 16m')
+  expect([...line].length).toBe(WIDTH)
+  expect(fiveHourLine(view, LUTSO, NOW, WIDTH)).toBeUndefined()
+})
+
+test('the 5-hour bar in the Fable cells starts on the column a Fable bar starts on, in the same pane', () => {
+  const team = text(usageLine(teamWithoutFable({ pct: 5, resetsAt: ahead(0, 4, 36) }), LUTSO, NOW, WIDTH))
+  const ultra = text(usageLine(viewOf([PERSONAL]), PERSONAL, NOW, WIDTH))
+  expect(barColumns(team)).toEqual(barColumns(ultra))
+  expect(barColumns(team)).toHaveLength(2)
+})
+
+test('a 5-hour window in the Fable cells is a warning from the leave line, and a dim 5h dash in the same cells while unread', () => {
+  const spent = usageLine(teamWithoutFable({ pct: 95, resetsAt: ahead(0, 1, 0) }), LUTSO, NOW, WIDTH)
+  expect(spent.filter(p => p.tone === 'warning').map(p => p.text)).toEqual(['▰▰▰▰▰▰▰▰▰▰  95%'])
+  const unread = usageLine(teamWithoutFable(undefined), LUTSO, NOW, WIDTH)
+  expect(unread.filter(p => p.tone === 'dim').map(p => p.text)).toEqual([` 5h    ${'–'.padEnd(15)}`])
+  expect(text(unread)).toContain('1% 5h    –')
+  expect(fiveHourLine(teamWithoutFable(undefined), LUTSO, NOW, WIDTH)).toBeUndefined()
+  const failure = { why: 'the usage call answered HTTP 429 (retry after 60 s)', at: READ_AT + 5 * MINUTE }
+  const failed = usageLine(teamWithoutFable({ pct: 5, resetsAt: ahead(0, 4, 36) }, { checkErrors: { '3': failure } }), LUTSO, NOW, WIDTH)
+  expect(failed.every(p => p.tone === 'dim')).toBe(true)
+})
+
+test('a login with a Fable bar and a 5-hour window keeps the 5h line of its own, and no 5h in its usage line', () => {
+  const view = withFiveHour(20)
+  expect(fiveHourLine(view, LUTSO, NOW, WIDTH)).toBeDefined()
+  expect(text(usageLine(view, LUTSO, NOW, WIDTH))).not.toContain(' 5h ')
+})
+
+test('a login with no reading yet and a 5-hour window known keeps its dim 5h line', () => {
+  const view = viewOf([LUTSO], { noFiveHour: { '3': false }, readings: {} })
+  expect(fiveHourLine(view, LUTSO, NOW, WIDTH)).toEqual([{ text: '5h –', tone: 'dim' }])
+})
+
+// ---------------------------------------------------------------- the Chrome slot
+
+const CHROME_SLOT = 18
+const CHROME_GAP = 2
+const CHROME_WINDOW: Partial<View> = { hasChrome: true, chromeAccountIds: ['3'], chromeAccountId: '3' }
+
+/** The seat lines of PERSONAL (in use) and LUTSO as the pane draws them across WIDTH cells, with `change` on the view. */
+function seatLinesWith(change: Partial<View>) {
+  const view = viewOf([PERSONAL, LUTSO], change)
+  return view.accounts.map(a => seatText(seatLine(view, a, WIDTH, 'UTC'), WIDTH))
+}
+
+test('with Claude in Chrome in the window every seat line has an 18-cell Chrome slot, two cells before [ X ], and [ X ] stays on its column', () => {
+  const lines = seatLinesWith(CHROME_WINDOW)
+  expect(lines.map(l => [...l].length)).toEqual([WIDTH, WIDTH])
+  expect(lines.map(l => l.indexOf('[ X ]'))).toEqual([END_COLUMN, END_COLUMN])
+  expect(lines.map(l => l.slice(END_COLUMN - CHROME_GAP, END_COLUMN))).toEqual(['  ', '  '])
+  expect(lines.map(l => l.slice(END_COLUMN - CHROME_GAP - CHROME_SLOT, END_COLUMN - CHROME_GAP))).toEqual(['[ Connect Chrome ]', '[ Connect Chrome ]'])
+  // The resets block of a usage line stands where it does without Chrome.
+  expect(text(usageLine(viewOf([PERSONAL], CHROME_WINDOW), PERSONAL, NOW, WIDTH)).indexOf('resets')).toBe(END_COLUMN)
+})
+
+test('the Chrome slot says connecting, Chrome in use, or nothing, right-aligned in its 18 cells', () => {
+  const slot = (change: Partial<View>) => seatLinesWith({ ...CHROME_WINDOW, ...change }).map(l => l.slice(END_COLUMN - CHROME_GAP - CHROME_SLOT, END_COLUMN - CHROME_GAP))
+  expect(slot({ chromeConnecting: '3' })).toEqual([' '.repeat(CHROME_SLOT), '◌ Connecting…'.padStart(CHROME_SLOT)])
+  expect(slot({ chrome: { isPaired: true, as: '3' } })).toEqual(['[ Connect Chrome ]', '● Chrome in use'.padStart(CHROME_SLOT)])
+  // The paired login falls back to the one picked for Chrome where the link names none.
+  expect(slot({ chrome: { isPaired: true } })).toEqual(['[ Connect Chrome ]', '● Chrome in use'.padStart(CHROME_SLOT)])
+  // A window that can't switch offers the button on the login in use only; the rest keep their cells blank.
+  expect(slot({ isSwitchBlocked: true })).toEqual(['[ Connect Chrome ]', ' '.repeat(CHROME_SLOT)])
+})
+
+test('the seat line says Chrome in the slot only: no Chrome word stands in its state, so every updated starts on one column', () => {
+  const view = viewOf([PERSONAL, LUTSO], CHROME_WINDOW)
+  const parts = view.accounts.map(a => text(seatLine(view, a, WIDTH, 'UTC').parts))
+  expect(parts.some(p => p.includes('Chrome'))).toBe(false)
+  expect(parts.map(p => p.indexOf('updated'))).toEqual([parts[0]?.indexOf('updated'), parts[0]?.indexOf('updated')])
+  expect(parts[1]).toBe(`${'Standard'.padEnd(11)}${'Lutso'.padEnd(10)}updated 16:34`)
+})
+
+test('without Claude in Chrome in the window the seat line has no slot: its lines are the ones a view with no Chrome draws', () => {
+  const plain = seatLinesWith({})
+  expect(seatLinesWith({ hasChrome: false, chromeAccountId: '3', chromeAccountIds: ['3'] })).toEqual(plain)
+  expect(plain.map(l => l.slice(END_COLUMN))).toEqual(['[ X ] ● in use', '[ X ]  [ Use ]'])
+  expect(plain.map(l => l.includes('Chrome'))).toEqual([false, false])
 })
 
 // ---------------------------------------------------------------- the data change

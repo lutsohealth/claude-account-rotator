@@ -26,7 +26,7 @@ import {
   untilText,
   windowPct,
 } from './model'
-import { REMOVE_CELLS, USE_CELLS, fiveHourLine, groupAccounts, seatLine, usageLine } from './accounts-layout'
+import { CHROME_CELLS, CHROME_GAP, REMOVE_CELLS, USE_CELLS, fiveHourLine, groupAccounts, isChromeShown, seatLine, usageLine } from './accounts-layout'
 import type { AccountGroup, SeatEnd } from './accounts-layout'
 
 export type Ui = Pick<Elements[RenderSurface], 'Box' | 'Text' | 'Button'>
@@ -47,7 +47,6 @@ export type Actions = {
   setWeekLeave: (weekLeave: number) => void
   setLaunchOn: (launchOn: LaunchOn) => void
   tryChromeAccount: (id: string) => void
-  toggleChromeOthers: () => void
   connectChrome: () => void
   setDemo: (on: boolean) => void
 }
@@ -428,77 +427,21 @@ function chromeProblem(view: View): string | undefined {
 }
 
 /**
- * One account in the Chrome box: who it is, then in use, connecting, or a
- * press: Use for Chrome where a browser answered as it, else Try to connect.
+ * What Accounts says about Claude in Chrome beneath the logins, where Chrome is in this window: which button to press while
+ * no Chrome extension is found yet, then what keeps it from working. The rest is each login's Chrome slot.
  */
-function chromeRow(ui: Ui, view: View, a: Account, act: Actions) {
-  const { Box, Text, Button } = ui
-  const link = view.chrome
-  const isConnecting = view.chromeConnecting === a.id
-  const isInUse = !isConnecting && link?.isPaired === true && (link.as ?? view.chromeAccountId) === a.id
-  const canTry = view.chromeConnecting === undefined && (!view.isSwitchBlocked || view.activeId === a.id)
-  const isAnswered = view.chromeAccountIds?.includes(a.id) === true
-  const end = isConnecting ? (
-    <Text color="warning">◌ Connecting Chrome…</Text>
-  ) : isInUse ? (
-    <Text color={ACCENT}>● in use</Text>
-  ) : (
-    canTry && (
-      <Button key={`chrome-${isAnswered ? 'use' : 'try'}-${a.id}`} onPress={() => act.tryChromeAccount(a.id)}>
-        {isAnswered ? 'Use for Chrome' : 'Try to connect'}
-      </Button>
-    )
-  )
-  return (
-    <Box key={`chrome-row-${a.id}`} flexDirection="row" flexWrap="wrap" columnGap={2}>
-      <Box flexDirection="row" flexShrink={1}>
-        <Text bold={isInUse} dimColor={!isInUse}>{label(a, view.accounts)}</Text>
-      </Box>
-      <Box flexDirection="row" flexGrow={1} justifyContent="flex-end">
-        {end}
-      </Box>
-    </Box>
-  )
-}
-
-/**
- * Claude in Chrome: the accounts a Chrome extension answered as the last time
- * Claude in Chrome connected as them, and the one it is connecting as, the one
- * this window's Chrome is connected as in use, as in Accounts, the others a
- * press away; then what keeps it from working. With none found yet, every
- * account, to pick the extension's; after, the rest on a press, under a line
- * of their own, for a Chrome opened on another account.
- */
-function ChromeSettings(ui: Ui, view: View, act: Actions) {
-  const { Box, Text, Button } = ui
-  if (view.hasChrome === false) return section(ui, 'chrome', 'Chrome', [<Text key="chrome-none" dimColor>Not available in this window.</Text>])
-  const found = view.accounts.filter(a => view.chromeAccountIds?.includes(a.id) || a.id === view.chromeConnecting)
-  const others = found.length === 0 ? [] : view.accounts.filter(a => !found.includes(a))
-  const shownOthers = view.isChromeOthersShown ? others : []
-  const listed = found.length === 0 ? view.accounts : [...found, ...shownOthers]
+function chromeLines(ui: Ui, view: View) {
+  const { Text } = ui
+  if (!isChromeShown(view)) return []
+  const isFound = (view.chromeAccountIds?.length ?? 0) > 0 || view.chromeConnecting !== undefined
   // A window that can't switch accounts has a press on its own account only: it says why, once.
-  const isStuck = view.isSwitchBlocked === true && listed.some(a => a.id !== view.activeId)
+  const isStuck = view.isSwitchBlocked === true && view.accounts.some(a => a.id !== view.activeId)
   const problem =
     chromeProblem(view) ?? (isStuck ? `This window can't switch accounts, so Chrome can't move to another one here. ${restartSteps(view)}` : undefined)
-  return section(ui, 'chrome', 'Chrome', [
-    found.length === 0 ? (
-      <Text key="chrome-intro" dimColor>No Chrome extension found yet. Which account is yours signed in to?</Text>
-    ) : (
-      <Box key="chrome-intro" flexDirection="row" flexWrap="wrap" columnGap={2}>
-        <Text dimColor>Active Claude extension accounts from your Chrome windows:</Text>
-        {others.length > 0 && (
-          <Button key="chrome-others" plain onPress={act.toggleChromeOthers}>
-            <Text dimColor>{`${view.isChromeOthersShown ? '▾' : '▸'} Other accounts`}</Text>
-          </Button>
-        )}
-      </Box>
-    ),
-    ...(found.length === 0 ? view.accounts : found).map(a => chromeRow(ui, view, a, act)),
-    ...(shownOthers.length === 0
-      ? []
-      : [<Text key="chrome-others-intro" dimColor>No Chrome extension is known to answer as these:</Text>, ...shownOthers.map(a => chromeRow(ui, view, a, act))]),
+  return [
+    ...(isFound ? [] : [<Text key="chrome-hint" dimColor>Press Connect Chrome on the account your Chrome extension is signed in to.</Text>]),
     ...(problem === undefined ? [] : [<Text key="chrome-problem" color="warning">{`⚠ ${problem}`}</Text>]),
-  ])
+  ]
 }
 
 /**
@@ -578,11 +521,22 @@ export function Band(ui: Ui, view: View, now: number, act: Actions) {
 }
 
 /**
- * The right end of a login's seat line, as accounts-layout's endText counts it: X's place, one cell, then rightmost the use
- * slot. The place holds X, a second press to remove, or stays blank; the slot holds Use, in use, Sign in or a status.
+ * The right end of a login's seat line, as accounts-layout's endText counts it: where Claude in Chrome is in the window, the
+ * Chrome slot and its gap; then X's place, one cell, then rightmost the use slot. The Chrome slot holds one button for
+ * everything Chrome (Connect Chrome) or a status, and keeps its cells blank where nothing is on offer; the place holds X, a
+ * second press to remove, or stays blank; the slot holds Use, in use, Sign in or a status.
  */
 function seatEnd(ui: Ui, view: View, a: Account, act: Actions, end: SeatEnd) {
   const { Box, Text, Button } = ui
+  // A browser answered as the login: its press keeps the key that says so.
+  const chromeKey = `chrome-${view.chromeAccountIds?.includes(a.id) === true ? 'use' : 'try'}-${a.id}`
+  const chromeSlot = {
+    absent: undefined,
+    blank: undefined,
+    'in-use': <Text color={ACCENT}>● Chrome in use</Text>,
+    connecting: <Text color="warning">◌ Connecting…</Text>,
+    connect: <Button key={chromeKey} onPress={() => act.tryChromeAccount(a.id)}>Connect Chrome</Button>,
+  }[end.chrome]
   const remove = {
     blank: undefined,
     ask: <Button key={`ask-remove-${a.id}`} dimColor onPress={() => act.askRemove(a.id)}>X</Button>,
@@ -598,6 +552,11 @@ function seatEnd(ui: Ui, view: View, a: Account, act: Actions, end: SeatEnd) {
   }[end.use]
   return (
     <Box key={`end-${a.id}`} flexDirection="row" flexGrow={1} justifyContent="flex-end" columnGap={1}>
+      {end.chrome !== 'absent' && (
+        <Box key={`chrome-${a.id}`} minWidth={CHROME_CELLS} marginRight={CHROME_GAP - 1} justifyContent="flex-end">
+          {chromeSlot}
+        </Box>
+      )}
       <Box key={`x-${a.id}`} minWidth={REMOVE_CELLS}>
         {remove}
       </Box>
@@ -701,14 +660,15 @@ function blockedRule(view: View): string {
 }
 
 /**
- * The pane: that the rotation is off or can't switch, where so, then every account, its usage and what can be done with it, then
- * Claude in Chrome in a session that has it, where the rotation moves to, and
- * the footer's settings, each group in its box.
+ * The pane: that the rotation is off or can't switch, where so, then every account, its usage and what can be done with it
+ * (Claude in Chrome's button among it, in a session that has Chrome), where the rotation moves to, and the footer's
+ * settings, each group in its box.
  */
 export function Pane(ui: Ui, view: View, now: number, act: Actions, columns: number) {
   const { Box, Text, Button } = ui
   const accounts = [
     ...groupAccounts(view.accounts).map(group => accountGroup(ui, view, group, now, act, columns - SECTION_FRAME)),
+    ...chromeLines(ui, view),
     <Box key="add-row" flexDirection="row" columnGap={2}>
       <Button key="add" onPress={act.add}>+ Add an account</Button>
       {view.accounts.length > 1 && <Button key="rotate" onPress={act.rotate}>Rotate now</Button>}
@@ -720,7 +680,6 @@ export function Pane(ui: Ui, view: View, now: number, act: Actions, columns: num
       {view.isSwitchBlocked ? <Text color="warning">{blockedRule(view)}</Text> : view.rotateTo === 'off' && <Text dimColor>{ROTATION_OFF}</Text>}
       {view.credentialsNote !== undefined && <Text color="warning">{`⚠ ${view.credentialsNote}`}</Text>}
       {section(ui, 'accounts', 'Accounts', accounts)}
-      {(view.hasChrome === true || view.chromeAccountId !== undefined || (view.chromeAccountIds?.length ?? 0) > 0) && ChromeSettings(ui, view, act)}
       {RotationSettings(ui, view, act)}
       {FooterSettings(ui, view, act)}
     </Box>
