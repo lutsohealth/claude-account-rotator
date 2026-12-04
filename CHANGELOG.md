@@ -2,6 +2,12 @@
 
 What each version of the account rotator changed. To get each one, turn on auto-update or update by hand: the README's [Install](README.md#install) says how.
 
+## 0.5.59-lutso.1 - 2026-12-04
+
+- **One Connect Chrome button per account**: Accounts shows **Connect Chrome**, **Chrome in use** or **Connecting…** on each login's line, left of **X**, on one column. The Chrome box is gone; its hint and its warning show under the last account (#190).
+- **The 5-hour window sits beside the week** on a login with no Fable week, such as a Team seat, its bar on the Fable bars' column and its reset in brackets (#190).
+- **The updated times line up**: the Chrome word no longer stands before them (#190).
+
 ## 0.5.58-lutso.1 - 2026-12-04
 
 - **Accounts groups logins by email**: one header per email, brighter than the logins under it, then each of its organizations on two lines: the seat (Standard, Premium, or the plan, such as Ultra), the organization or **Personal**, **X** and **Use** at the right, then its usage and when it resets. Seats and organizations stand on one column across the panel, and so do the resets (#188).
