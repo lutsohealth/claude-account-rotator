@@ -234,6 +234,10 @@ test('new sessions start on a personal login with room before a Team or Enterpri
     for (const launchOn of ['room', 'nonzero', 'reset'] as View['launchOn'][]) {
       const got = pickLaunch({ ...seatAndPersonal(plan, roomy), launchOn }, NOW)?.id
       if (got !== '4') wrong.push(`${plan}, ${launchOn}: wanted 4, got ${got}`)
+      // A personal login past the leave line still has room, and goes before a seat the rotation would keep.
+      const leaving: Reading = { sevenDay: { pct: 95, resetsAt: WEEK_END }, at: NOW }
+      const past = pickLaunch({ ...seatAndPersonal(plan, leaving), launchOn, weekLeave: 10 }, NOW)?.id
+      if (past !== '4') wrong.push(`${plan}, ${launchOn}, personal past the leave line: wanted 4, got ${past}`)
       // With no personal login left with room, the seat still starts a session: a launch has a login while one has room.
       const spent = pickLaunch({ ...seatAndPersonal(plan, weekSpent), launchOn }, NOW)?.id
       if (spent !== '8') wrong.push(`${plan}, ${launchOn}, personal spent: wanted 8, got ${spent}`)
