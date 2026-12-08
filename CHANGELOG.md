@@ -2,6 +2,11 @@
 
 What each version of the account rotator changed. To get each one, turn on auto-update or update by hand: the README's [Install](README.md#install) says how.
 
+## 0.5.60-lutso.1 - 2026-12-08
+
+- **Switches carry on again on Claude Code 2.1.339 and later**: the launcher starts every session with `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1`, so the first request after a switch no longer stops at "This session belongs to another account". A session started another way needs the variable in its shell or in the `env` of your user settings; a session already running keeps stopping there until you quit it and resume it through the launcher. The variable also lets a switch to another organization, and a `/login` to another account, carry on with no prompt (#192).
+- **New sessions and usage-limit stops pass over Team and Enterprise seats** while a personal account has room, as a session on a seat cannot switch again. A seat you name in **New on** stays the pick (#192).
+
 ## 0.5.59-lutso.1 - 2026-12-04
 
 - **One Connect Chrome button per account**: Accounts shows **Connect Chrome**, **Chrome in use** or **Connecting…** on each login's line, left of **X**, on one column. The Chrome box is gone; its hint and its warning show under the last account (#190).
