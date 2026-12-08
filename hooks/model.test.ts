@@ -241,6 +241,13 @@ test('new sessions start on a personal login with room before a Team or Enterpri
     // A seat named in New on is the person's own pick, and stays it.
     const named = pickLaunch({ ...seatAndPersonal(plan, roomy), launchOn: 'account:8' }, NOW)?.id
     if (named !== '8') wrong.push(`${plan}, account:8: wanted 8, got ${named}`)
+    // Claude Code's own login, personal and with room, goes before a numbered seat: the pass past it takes no seat.
+    for (const launchOn of ['room', 'nonzero', 'reset'] as View['launchOn'][]) {
+      const v = seatAndPersonal(plan, weekSpent)
+      const own = { ...v, launchOn, accounts: [{ id: '1', slot: '', plan: 'max' }, ...v.accounts], readings: { ...v.readings, '1': roomy }, health: { ...v.health, '1': { kind: 'ok' as const } } }
+      const got = pickLaunch(own, NOW)?.id
+      if (got !== '1') wrong.push(`${plan}, ${launchOn}, own login with room, numbered personal spent: wanted 1, got ${got}`)
+    }
   }
   expect(wrong).toEqual([])
 })

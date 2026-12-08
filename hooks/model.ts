@@ -397,7 +397,8 @@ export function pickLaunch(view: View, now: number): Omit<LaunchPick, 'at'> | un
   const ready = view.accounts.filter(a => view.health[a.id]?.kind === 'ok' && !isUnread(view, a) && hasRoom(view.readings[a.id], now))
   const picked = pickAmong(ready, view, now)
   if (picked?.slot !== '' || view.launchOn === `account:${picked.id}`) return picked
-  const numbered = pickAmong(ready.filter(a => a.slot !== ''), view, now)
+  // The pass past Claude Code's own login takes no seat: a session started on one cannot switch.
+  const numbered = pickAmong(ready.filter(a => a.slot !== '' && !isSeat(a)), view, now)
   return numbered === undefined ? picked : { ...numbered, why: `${numbered.why}, past Claude Code's own login` }
 }
 
