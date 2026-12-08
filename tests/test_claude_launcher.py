@@ -180,6 +180,13 @@ class AccountDialog(LauncherCase):
             with self.subTest(args=args):
                 self.assertEqual(self.launch(*args)["dialog"], UNSET)
 
+    def test_a_flag_word_past_a_double_dash_is_a_prompt_so_the_session_gets_the_variable_and_the_pick(self) -> None:
+        """Review R1 F2: after `--` a word is an operand, never one of claude's options, as first_operand reads it."""
+        for args in (("--", "-h"), ("--", "--help"), ("--", "-v"), ("--", "--version"), ("agents", "--", "--json")):
+            with self.subTest(args=args):
+                seen = self.launch(*args)
+                self.assertEqual((seen["dialog"], seen["slot"]), ("1", str(self.slot)))
+
     def test_a_value_the_caller_set_wins_an_empty_one_too(self) -> None:
         for given in ("0", ""):
             with self.subTest(given=given):

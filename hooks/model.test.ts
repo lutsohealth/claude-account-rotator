@@ -272,6 +272,22 @@ test('a usage-limit stop moves to a personal login with room before a Team or En
   expect(wrong).toEqual([])
 })
 
+// Review R1 F1, overruled by RULING 12187: on a Fable stop, a personal login whose read lists no Fable week still goes
+// before a seat whose fresh read proves Fable room. A wrong personal pick costs one more stop, which moves on; a seat
+// holds the session for good.
+test('a Fable stop moves to a personal login with no Fable reading before a seat with proven Fable room', () => {
+  const wrong: string[] = []
+  for (const plan of SEAT_PLANS) {
+    for (const rotateTo of ['room', 'reset', 'order'] as RotateTo[]) {
+      const v: View = { ...seatAndPersonal(plan, roomy), rotateTo }
+      v.readings['8'] = { ...v.readings['8'], fable: { pct: 10, resetsAt: FABLE_END } }
+      const got = pickAfterStop(v, v.readings, NOW, 'fable', ['1'], new Set())?.account.id
+      if (got !== '4') wrong.push(`${plan}, ${rotateTo}: wanted 4, got ${got}`)
+    }
+  }
+  expect(wrong).toEqual([])
+})
+
 // RULING 4230: Claude's words naming the 5-hour window, or the session's limit, mean the account has one.
 test('a stop names the 5-hour window by "session limit" or "5-hour limit", never by the week or Fable', () => {
   expect(["You've hit your session limit · resets 3pm", '5-hour limit reached'].map(isSessionStop)).toEqual([true, true])

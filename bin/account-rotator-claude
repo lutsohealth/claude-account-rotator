@@ -85,10 +85,12 @@ def first_operand(args: list[str]) -> str | None:
 
 
 def starts_session(args: list[str]) -> bool:
-    if PRINT_AND_EXIT.intersection(args):
+    # Past `--` a word is an operand, as first_operand reads it: `claude -- --version` starts a session with that prompt.
+    options = args[:args.index("--")] if "--" in args else args
+    if PRINT_AND_EXIT.intersection(options):
         return False
     first = first_operand(args)
-    return not (first in NO_SESSION or (first == "agents" and "--json" in args))
+    return not (first in NO_SESSION or (first == "agents" and "--json" in options))
 
 
 def store_folder() -> str | None:
