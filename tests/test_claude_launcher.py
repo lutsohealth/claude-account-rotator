@@ -20,9 +20,11 @@ from test_account_rotator_cli import ROOT, STORE, run
 
 LAUNCHER = ROOT / "bin" / "account-rotator-claude"
 SLOT_VAR = "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+DIALOG_VAR = "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG"
 UNSET = "<unset>"
 STUB = f"""#!/bin/sh
 echo "slot=${{{SLOT_VAR}-{UNSET}}}"
+echo "dialog=${{{DIALOG_VAR}-{UNSET}}}"
 echo "config=${{CLAUDE_CONFIG_DIR-{UNSET}}}"
 echo "path=$PATH"
 printf 'args='; for word in "$@"; do printf '%s:%s;' "${{#word}}" "$word"; done; echo
@@ -94,7 +96,7 @@ class LauncherCase(unittest.TestCase):
         (stores / STORE).write_text(raw if raw is not None else json.dumps(data), encoding="utf-8")
 
     def launch(self, *args: str, launcher: Path = LAUNCHER, path: str | None = None, **env: str) -> dict[str, str]:
-        base = {k: v for k, v in os.environ.items() if k not in (SLOT_VAR, "CLAUDE_CONFIG_DIR")}
+        base = {k: v for k, v in os.environ.items() if k not in (SLOT_VAR, DIALOG_VAR, "CLAUDE_CONFIG_DIR")}
         base.update(HOME=str(self.home), PATH=path or f"{self.stub_bin}:/usr/bin:/bin", **env)
         done = run(launcher, *args, env=base)
         self.assertEqual(done.returncode, 0, done.stderr)
@@ -157,6 +159,38 @@ class ValueAlreadySet(LauncherCase):
     def test_an_empty_value_reaches_claude_empty_and_asks_no_pick(self) -> None:
         """Claude Code 2.1.325 reads an empty value as its own login, whatever CLAUDE_CONFIG_DIR says."""
         self.assertEqual(self.launch(**{SLOT_VAR: ""})["slot"], "")
+
+
+class AccountDialog(LauncherCase):
+    """Claude Code 2.1.339 refuses a moved session's next request with an account prompt unless the variable is 1 at start."""
+
+    def test_a_session_start_turns_the_account_dialog_off(self) -> None:
+        for args in ((), ("--resume",), ("-c",), ("-p", "reply OK"), ("--dangerously-skip-permissions",)):
+            with self.subTest(args=args):
+                self.assertEqual(self.launch(*args)["dialog"], "1")
+
+    def test_a_slot_already_set_still_turns_the_account_dialog_off(self) -> None:
+        """A launch path that exports the slot itself, empty for Claude Code's own login, still reaches this launcher."""
+        for slot in ("/hand", ""):
+            with self.subTest(slot=slot):
+                self.assertEqual(self.launch(**{SLOT_VAR: slot})["dialog"], "1")
+
+    def test_a_command_that_starts_no_session_leaves_the_account_dialog_as_it_was(self) -> None:
+        for args in (("mcp", "list"), ("--version",), ("-h",)):
+            with self.subTest(args=args):
+                self.assertEqual(self.launch(*args)["dialog"], UNSET)
+
+    def test_a_flag_word_past_a_double_dash_is_a_prompt_so_the_session_gets_the_variable_and_the_pick(self) -> None:
+        """Review R1 F2: after `--` a word is an operand, never one of claude's options, as first_operand reads it."""
+        for args in (("--", "-h"), ("--", "--help"), ("--", "-v"), ("--", "--version"), ("agents", "--", "--json")):
+            with self.subTest(args=args):
+                seen = self.launch(*args)
+                self.assertEqual((seen["dialog"], seen["slot"]), ("1", str(self.slot)))
+
+    def test_a_value_the_caller_set_wins_an_empty_one_too(self) -> None:
+        for given in ("0", ""):
+            with self.subTest(given=given):
+                self.assertEqual(self.launch(**{DIALOG_VAR: given})["dialog"], given)
 
 
 class StalePick(LauncherCase):

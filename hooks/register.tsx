@@ -66,6 +66,7 @@ import {
   withSignIn,
   isNoBrowser,
   isPolicyRefusal,
+  isSeat,
   keepFable,
   BODY_KEEP_MS,
   baselineWindows,
@@ -1293,7 +1294,7 @@ async function holderOf($: Host, account: Account, credential: Credential, isLiv
   // The store's, not the view's: a sign-in another session named since this view's last merge is not taken for a new one.
   const known = holderFrom(await $.store.get(`holder:${account.id}`))
   // A Team or Enterprise holder named before the seat was read is asked once more, under the same token.
-  const isSeatOwed = (credential.plan === 'team' || credential.plan === 'enterprise') && known?.seatRead !== true
+  const isSeatOwed = isSeat(credential) && known?.seatRead !== true
   const isSameToken = known?.token === token
   if (isSameToken && !(isSeatOwed && isLive)) return known
   if (!isLive) return undefined
