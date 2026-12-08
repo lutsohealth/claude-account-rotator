@@ -400,18 +400,18 @@ const LAUNCH_WHY: Record<'room' | 'nonzero' | 'reset', string> = {
  * logins with room on every limit: the most room, the first in the list, the
  * soonest reset, or the one account named, else the next in the list after it
  * with room. A rule passes over a login of a worse planRank (a plan never
- * read, then a seat) while a better one has room, and a login the rotation would leave at once while
- * another stays. Claude Code's own login is picked only by name, or while no
- * numbered one has room. Undefined while no login has room.
+ * read, then a seat) while a better one has room, and a login the rotation
+ * would leave at once while another stays. Claude Code's own login is picked
+ * only by name, or while no numbered one that is no seat has room. Undefined
+ * while no login has room.
  */
 export function pickLaunch(view: View, now: number): Omit<LaunchPick, 'at'> | undefined {
   const ready = view.accounts.filter(a => view.health[a.id]?.kind === 'ok' && !isUnread(view, a) && hasRoom(view.readings[a.id], now))
   const picked = pickAmong(ready, view, now)
   if (picked?.slot !== '' || view.launchOn === `account:${picked.id}`) return picked
-  // The pass past Claude Code's own login takes no login of a worse planRank than it: a seat, or a plan never read past a
-  // known personal login, as a session started on a seat cannot switch.
-  const ownRank = planRank(view.accounts.find(a => a.id === picked.id) ?? {})
-  const numbered = pickAmong(ready.filter(a => a.slot !== '' && planRank(a) <= ownRank), view, now)
+  // The pass past Claude Code's own login takes no seat, as a session started on one cannot switch; pickAmong ranks a
+  // known personal login before one whose plan was never read.
+  const numbered = pickAmong(ready.filter(a => a.slot !== '' && !isSeat(a)), view, now)
   return numbered === undefined ? picked : { ...numbered, why: `${numbered.why}, past Claude Code's own login` }
 }
 

@@ -280,7 +280,7 @@ test('a Fable stop moves to a personal login with no Fable reading before a seat
   for (const plan of SEAT_PLANS) {
     for (const rotateTo of ['room', 'reset', 'order'] as RotateTo[]) {
       const v: View = { ...seatAndPersonal(plan, roomy), rotateTo }
-      v.readings['8'] = { sevenDay: { pct: 5, resetsAt: WEEK_END }, fable: { pct: 10, resetsAt: FABLE_END }, at: NOW }
+      v.readings['8'] = { ...v.readings['8'], fable: { pct: 10, resetsAt: FABLE_END } }
       const got = pickAfterStop(v, v.readings, NOW, 'fable', ['1'], new Set())?.account.id
       if (got !== '4') wrong.push(`${plan}, ${rotateTo}: wanted 4, got ${got}`)
     }
