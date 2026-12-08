@@ -280,9 +280,48 @@ test('a Fable stop moves to a personal login with no Fable reading before a seat
   for (const plan of SEAT_PLANS) {
     for (const rotateTo of ['room', 'reset', 'order'] as RotateTo[]) {
       const v: View = { ...seatAndPersonal(plan, roomy), rotateTo }
-      v.readings['8'] = { ...v.readings['8'], fable: { pct: 10, resetsAt: FABLE_END } }
+      v.readings['8'] = { sevenDay: { pct: 5, resetsAt: WEEK_END }, fable: { pct: 10, resetsAt: FABLE_END }, at: NOW }
       const got = pickAfterStop(v, v.readings, NOW, 'fable', ['1'], new Set())?.account.id
       if (got !== '4') wrong.push(`${plan}, ${rotateTo}: wanted 4, got ${got}`)
+    }
+  }
+  expect(wrong).toEqual([])
+})
+
+// puma-sr2pp.2: the rotation and Rotate now (pickTarget) keep the same rule as the launch and stop picks.
+test('the rotation and Rotate now move to a personal login with room before a Team or Enterprise seat, and to a seat only when none has room', () => {
+  const wrong: string[] = []
+  for (const plan of SEAT_PLANS) {
+    for (const rotateTo of ['room', 'reset', 'order', 'off'] as RotateTo[]) {
+      const got = pickTarget({ ...seatAndPersonal(plan, roomy), rotateTo }, NOW)?.id
+      if (got !== '4') wrong.push(`${plan}, ${rotateTo}: wanted 4, got ${got}`)
+      const spent = pickTarget({ ...seatAndPersonal(plan, weekSpent), rotateTo }, NOW)?.id
+      if (spent !== '8') wrong.push(`${plan}, ${rotateTo}, personal spent: wanted the seat 8, got ${spent}`)
+    }
+  }
+  expect(wrong).toEqual([])
+})
+
+// puma-sr2pp.2: a login whose plan was never read (plan undefined) is not taken for personal. It goes after every known
+// personal login, and before a seat. It stands first in the list with the most room, so each rule would take it otherwise.
+function unreadAndKnown(known: Reading, withSeat = false): View {
+  const v = view({ '8': [1, 1], '6': [5, 5], '4': [0, 0] })
+  v.accounts = [...(withSeat ? [{ id: '8', slot: '/h/.claude/accounts/8', plan: 'team' }] : []), { id: '6', slot: '/h/.claude/accounts/6' }, { id: '4', slot: '/h/.claude/accounts/4', plan: 'max' }]
+  v.readings['4'] = known
+  return v
+}
+
+test('every pick takes a known personal login before one whose plan was never read, and that one before a seat', () => {
+  const picks: [string, (v: View) => string | undefined][] = [
+    ...(['room', 'nonzero', 'reset'] as View['launchOn'][]).map(launchOn => [`launch ${launchOn}`, (v: View) => pickLaunch({ ...v, launchOn }, NOW)?.id] as [string, (v: View) => string | undefined]),
+    ...(['room', 'reset', 'order', 'off'] as RotateTo[]).map(rotateTo => [`rotation ${rotateTo}`, (v: View) => pickTarget({ ...v, rotateTo }, NOW)?.id] as [string, (v: View) => string | undefined]),
+    ...(['room', 'reset', 'order'] as RotateTo[]).map(rotateTo => [`stop ${rotateTo}`, (v: View) => pickAfterStop({ ...v, rotateTo }, v.readings, NOW, undefined, ['1'], new Set())?.account.id] as [string, (v: View) => string | undefined]),
+  ]
+  const wrong: string[] = []
+  for (const [name, pick] of picks) {
+    for (const [what, v, wanted] of [['known personal with room', unreadAndKnown(roomy), '4'], ['known personal spent', unreadAndKnown(weekSpent), '6'], ['known personal spent, a seat with room too', unreadAndKnown(weekSpent, true), '6']] as const) {
+      const got = pick(v)
+      if (got !== wanted) wrong.push(`${name}, ${what}: wanted ${wanted}, got ${got}`)
     }
   }
   expect(wrong).toEqual([])
