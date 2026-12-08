@@ -6,7 +6,9 @@ sets CLAUDE_SECURESTORAGE_CONFIG_DIR to the slot `account-rotator-launch` would 
 PATH with every word as given. It takes no option of its own, so `--help` is claude's.
 
 - A command that starts no session (`claude mcp list`, `claude --version`) runs untouched.
-- A value already set wins. An empty one passes through as it is: Claude Code reads it as its own login.
+- A session start also gets CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1, a slot already set or not: without it Claude Code
+  2.1.339 and later refuses a moved session's next request with its account prompt. A value already set wins.
+- A slot already set wins. An empty one passes through as it is: Claude Code reads it as its own login.
 - The pick counts only while a session of the mod wrote the store's rows in the last 60 minutes, never later than now.
 - A pick of Claude Code's own login leaves the variable unset. CLAUDE_CONFIG_DIR is never set.
 - Any fault in these starts claude on Claude Code's own login, with one line on stderr, and never stops a claude.
@@ -28,6 +30,7 @@ import sys
 import time
 
 SLOT_VAR = "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+DIALOG_VAR = "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG"
 # The status read costs about 0.11 s; the bound is well above that and under the 2 s a start may wait.
 AUTH_STATUS_TIMEOUT_SECONDS = 1.8
 ROTATOR = "account-rotator@claude-account-rotator"
@@ -183,8 +186,12 @@ def claude_candidates() -> list[str]:
 
 def main() -> int:
     args = sys.argv[1:]
+    is_session = starts_session(args)
+    if is_session:
+        # Read once at start: a mod's later set does not turn the account prompt off, so the mod's moves would stop there.
+        os.environ.setdefault(DIALOG_VAR, "1")
     # An empty value passes through: Claude Code 2.1.325 reads it as its own login, whatever CLAUDE_CONFIG_DIR says.
-    if os.environ.get(SLOT_VAR) is None and starts_session(args):
+    if os.environ.get(SLOT_VAR) is None and is_session:
         try:
             slot = picked_slot()
         except Exception as error:  # noqa: BLE001  (any fault: Claude Code's own login, never a stopped claude)

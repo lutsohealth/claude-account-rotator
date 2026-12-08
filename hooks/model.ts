@@ -294,7 +294,8 @@ function freesAt(view: View, id: string, r: Reading | undefined, now: number, ne
  * `live`: the logins this stop read from the usage endpoint just now: such a read that shows the login spent counts as its
  * try, a mark standing or not (only a login that could not be read is tried blind); one that shows room under a mark
  * leaves the mark, which covers the lag of a read after a stop. A spent-old answer lists the tier (`spentOld`), the logins
- * a stop reads live before it tries any of them blind.
+ * a stop reads live before it tries any of them blind. A Team or Enterprise seat (isSeat) comes only after every personal
+ * login with room, by a fresh or stale read: a session moved to a seat cannot switch again.
  */
 export function pickAfterStop(
   view: View,
@@ -329,24 +330,28 @@ export function pickAfterStop(
   }
   const isLiveRoom = (a: Account): boolean => live.has(a.id) && counts[a.id] !== undefined && hasRoom(counts[a.id] as Reading)
   const open = view.accounts.filter(a => a.id !== view.activeId && !tried.includes(a.id) && !untaken.has(a.id) && view.health[a.id]?.kind === 'ok')
-  for (const tier of STOP_TIERS) {
-    const ready = open.filter(a => tierOf(a) === tier)
-    if (ready.length === 0) continue
-    const account =
-      tier === 'spent-old'
-        ? // A login read live in this stop that shows room goes before every blind try, whatever its mark's reset: then by the reset that frees first.
-          [...ready].sort((a, b) => Number(isLiveRoom(b)) - Number(isLiveRoom(a)) || Math.sign(freesAt(view, a.id, counts[a.id], now, need) - freesAt(view, b.id, counts[b.id], now, need)) || 0)[0]
-        : (isFable ? firstByRotateTo(view, ready.filter(a => counts[a.id]?.fable !== undefined && !isFableSpent(counts[a.id], now)), counts, now, need) : undefined) ??
-          firstByRotateTo(view, ready, counts, now, need)
-    if (account === undefined) continue
-    const read = raw[account.id]
-    // The Fable week is proven roomy only by a fresh read that lists it; a spent-old pick says when it believed it frees.
-    const hasFableRoom = tier === 'fresh' && counts[account.id]?.fable !== undefined && !isFableSpent(counts[account.id], now)
-    const spentOld = tier === 'spent-old' ? { spentOld: ready, freesAt: finiteOr(freesAt(view, account.id, counts[account.id], now, need)) } : {}
-    // The age is that of what the pick judged: a Fable pick judges the Fable row on its own read time, as isFableOld does.
-    return { account, tier, hasFableRoom, ...(read === undefined ? {} : { readAgeMs: now - (isFable ? read.fable?.at ?? read.at : read.at) }), ...(isIdle(account) ? { isIdle: true as const } : {}), ...spentOld }
+  const pickIn = (pool: readonly Account[], tiers: readonly StopTier[]): (StopProof & { account: Account; spentOld?: Account[] }) | undefined => {
+    for (const tier of tiers) {
+      const ready = pool.filter(a => tierOf(a) === tier)
+      if (ready.length === 0) continue
+      const account =
+        tier === 'spent-old'
+          ? // A login read live in this stop that shows room goes before every blind try, whatever its mark's reset: then by the reset that frees first.
+            [...ready].sort((a, b) => Number(isLiveRoom(b)) - Number(isLiveRoom(a)) || Math.sign(freesAt(view, a.id, counts[a.id], now, need) - freesAt(view, b.id, counts[b.id], now, need)) || 0)[0]
+          : (isFable ? firstByRotateTo(view, ready.filter(a => counts[a.id]?.fable !== undefined && !isFableSpent(counts[a.id], now)), counts, now, need) : undefined) ??
+            firstByRotateTo(view, ready, counts, now, need)
+      if (account === undefined) continue
+      const read = raw[account.id]
+      // The Fable week is proven roomy only by a fresh read that lists it; a spent-old pick says when it believed it frees.
+      const hasFableRoom = tier === 'fresh' && counts[account.id]?.fable !== undefined && !isFableSpent(counts[account.id], now)
+      const spentOld = tier === 'spent-old' ? { spentOld: ready, freesAt: finiteOr(freesAt(view, account.id, counts[account.id], now, need)) } : {}
+      // The age is that of what the pick judged: a Fable pick judges the Fable row on its own read time, as isFableOld does.
+      return { account, tier, hasFableRoom, ...(read === undefined ? {} : { readAgeMs: now - (isFable ? read.fable?.at ?? read.at : read.at) }), ...(isIdle(account) ? { isIdle: true as const } : {}), ...spentOld }
+    }
+    return undefined
   }
-  return undefined
+  // A seat the session moves to holds it there for good: a personal login with room, fresh or stale, goes first.
+  return pickIn(open.filter(a => !isSeat(a)), ['fresh', 'stale']) ?? pickIn(open, STOP_TIERS)
 }
 
 const finiteOr = (at: number): number | undefined => (Number.isFinite(at) ? at : undefined)
@@ -383,7 +388,8 @@ const LAUNCH_WHY: Record<'room' | 'nonzero' | 'reset', string> = {
  * The login new sessions start on, as `launchOn` picks among the signed-in
  * logins with room on every limit: the most room, the first in the list, the
  * soonest reset, or the one account named, else the next in the list after it
- * with room. A rule passes over a login the rotation would leave at once while
+ * with room. A rule passes over a Team or Enterprise seat (isSeat) while a
+ * personal login has room, and a login the rotation would leave at once while
  * another stays. Claude Code's own login is picked only by name, or while no
  * numbered one has room. Undefined while no login has room.
  */
@@ -411,8 +417,10 @@ function pickAmong(ready: readonly Account[], view: View, now: number): Omit<Lau
   }
   // A rule starts no session on a login the rotation would leave at its first check, while another login stays;
   // with every login past that line, it picks among all with room, so a launch always has a login while one has room.
+  // Before both, a rule starts no session on a seat while a personal login has room: a session started there cannot switch.
   const staying = ready.filter(a => !isSpent(view.readings[a.id], now, view.weekLeave))
-  const pool = staying.length > 0 ? staying : ready
+  const personal = (logins: readonly Account[]) => logins.filter(a => !isSeat(a))
+  const pool = [personal(staying), personal(ready), staying, ready].find(logins => logins.length > 0) ?? []
   const rule = on as 'room' | 'nonzero' | 'reset'
   if (rule === 'nonzero') return pick(pool[0], LAUNCH_WHY.nonzero)
   if (rule === 'room') return pick([...pool].sort((a, b) => room(b) - room(a))[0], LAUNCH_WHY.room)
@@ -1378,6 +1386,12 @@ export function withSignIn(account: Account, who: Identity): Account {
 
 /** The plan words `subscriptionType` says, by the name the pane draws. */
 const PLAN_WORDS: Readonly<Record<string, PlanTier>> = { max: 'Max', pro: 'Pro', team: 'Team', enterprise: 'Enterprise' }
+
+/**
+ * A Team or Enterprise seat, by its plan word: Claude Code stops a session that starts on one, or moves to one, from
+ * switching again (README, "Team and Enterprise accounts"). Not by seatTier, which only a profile read sets.
+ */
+export const isSeat = (a: Pick<Account, 'plan'>): boolean => a.plan === 'team' || a.plan === 'enterprise'
 
 /**
  * A login's plan by its name: the one its profile names; else its sign-in's tier, Max 20x being Ultra (the

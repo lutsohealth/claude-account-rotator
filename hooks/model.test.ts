@@ -215,6 +215,52 @@ test('new sessions start on the login the setting picks among those with room on
   expect(['room', 'nonzero', 'reset', 'account:3', 'account:', 'other', 7].map(launchOnFrom)).toEqual(['room', 'nonzero', 'reset', 'account:3', 'room', 'room', 'room'])
 })
 
+// puma-sr2pp.1: a session that starts on, or moves to, a Team or Enterprise seat cannot switch again, so a pick takes a seat
+// only while no personal login has room. The seat stands first in the list and has the most room in each view below, so each
+// rule would take it otherwise.
+const SEAT_PLANS = ['team', 'enterprise'] as const
+function seatAndPersonal(plan: string, personal: Reading): View {
+  const v = view({ '8': [5, 5], '4': [0, 0] })
+  v.accounts = ['8', '4'].map(id => ({ id, slot: `/h/.claude/accounts/${id}`, plan: id === '8' ? plan : 'max' }))
+  v.readings['4'] = personal
+  return v
+}
+const roomy: Reading = { sevenDay: { pct: 40, resetsAt: WEEK_END }, at: NOW }
+const weekSpent: Reading = { sevenDay: { pct: 100, resetsAt: WEEK_END }, at: NOW }
+
+test('new sessions start on a personal login with room before a Team or Enterprise seat, which cannot switch', () => {
+  const wrong: string[] = []
+  for (const plan of SEAT_PLANS) {
+    for (const launchOn of ['room', 'nonzero', 'reset'] as View['launchOn'][]) {
+      const got = pickLaunch({ ...seatAndPersonal(plan, roomy), launchOn }, NOW)?.id
+      if (got !== '4') wrong.push(`${plan}, ${launchOn}: wanted 4, got ${got}`)
+      // With no personal login left with room, the seat still starts a session: a launch has a login while one has room.
+      const spent = pickLaunch({ ...seatAndPersonal(plan, weekSpent), launchOn }, NOW)?.id
+      if (spent !== '8') wrong.push(`${plan}, ${launchOn}, personal spent: wanted 8, got ${spent}`)
+    }
+    // A seat named in New on is the person's own pick, and stays it.
+    const named = pickLaunch({ ...seatAndPersonal(plan, roomy), launchOn: 'account:8' }, NOW)?.id
+    if (named !== '8') wrong.push(`${plan}, account:8: wanted 8, got ${named}`)
+  }
+  expect(wrong).toEqual([])
+})
+
+test('a usage-limit stop moves to a personal login with room before a Team or Enterprise seat, and to the seat only when none has room', () => {
+  const stale: Reading = { ...roomy, at: NOW - 2 * HOUR }
+  const cases = [['a fresh read with room', roomy, '4'], ['a stale read with room', stale, '4'], ['its week spent', weekSpent, '8']] as const
+  const wrong: string[] = []
+  for (const plan of SEAT_PLANS) {
+    for (const rotateTo of ['room', 'reset', 'order'] as RotateTo[]) {
+      for (const [name, personal, wanted] of cases) {
+        const v: View = { ...seatAndPersonal(plan, personal), rotateTo }
+        const got = pickAfterStop(v, v.readings, NOW, undefined, ['1'], new Set())?.account.id
+        if (got !== wanted) wrong.push(`${plan}, ${rotateTo}, personal login with ${name}: wanted ${wanted}, got ${got}`)
+      }
+    }
+  }
+  expect(wrong).toEqual([])
+})
+
 // RULING 4230: Claude's words naming the 5-hour window, or the session's limit, mean the account has one.
 test('a stop names the 5-hour window by "session limit" or "5-hour limit", never by the week or Fable', () => {
   expect(["You've hit your session limit · resets 3pm", '5-hour limit reached'].map(isSessionStop)).toEqual([true, true])
