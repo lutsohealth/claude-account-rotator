@@ -199,6 +199,8 @@ function resetOf(r: Reading | undefined, now: number): number {
  * whose 5-hour window resets soonest, so room about to refill is used first,
  * the most room breaking ties; or the next in the list after the one in use.
  * With the rotation off, Rotate now takes the one with the most room.
+ * Each rule ranks inside planRank's groups: a known personal login, then one
+ * whose plan was never read, then a Team or Enterprise seat.
  * For the Fable week (`need`), one whose Fable week is spent is not ready, one
  * with a Fable reading comes before any with none, and the most room means the
  * most Fable room, then the most 5-hour room.
@@ -219,11 +221,17 @@ export function pickTarget(view: View, now: number, need?: Need): Account | unde
   // was read; then one whose usage read failed with no reading, still tried, as it may have room no one can show.
   // A login whose check failed before a profile call named its sign-in is never tried: it may hold another login.
   // A tier, not a sort: an unread login reads as all room, and `order` walks the list, not a ranking.
-  const known = open.filter(a => !isUnread(view, a))
-  const unreadTried = open.filter(a => isUnread(view, a) && view.checkErrors?.[a.id]?.isUsageRead === true)
-  const fableRead = isFable ? known.filter(a => view.readings[a.id]?.fable !== undefined) : []
-  const ready = [fableRead, known, unreadTried].find(tier => tier.length > 0) ?? []
-  return firstByRotateTo(view, ready, view.readings, now, need)
+  // By planRank first: a seat holds a session for good, so a known personal login goes first, then one whose plan was
+  // never read, then a seat; the tiers below rank inside each.
+  for (const pool of byPlanRank(open)) {
+    const known = pool.filter(a => !isUnread(view, a))
+    const unreadTried = pool.filter(a => isUnread(view, a) && view.checkErrors?.[a.id]?.isUsageRead === true)
+    const fableRead = isFable ? known.filter(a => view.readings[a.id]?.fable !== undefined) : []
+    const ready = [fableRead, known, unreadTried].find(tier => tier.length > 0) ?? []
+    const target = firstByRotateTo(view, ready, view.readings, now, need)
+    if (target !== undefined) return target
+  }
+  return undefined
 }
 
 /** The first of `ready` by the `rotateTo` rule, judged on `readings`: the most room, the soonest reset, or the list's order after the login in use. */
@@ -294,8 +302,9 @@ function freesAt(view: View, id: string, r: Reading | undefined, now: number, ne
  * `live`: the logins this stop read from the usage endpoint just now: such a read that shows the login spent counts as its
  * try, a mark standing or not (only a login that could not be read is tried blind); one that shows room under a mark
  * leaves the mark, which covers the lag of a read after a stop. A spent-old answer lists the tier (`spentOld`), the logins
- * a stop reads live before it tries any of them blind. A Team or Enterprise seat (isSeat) comes only after every personal
- * login with room, by a fresh or stale read: a session moved to a seat cannot switch again.
+ * a stop reads live before it tries any of them blind. A Team or Enterprise seat comes only after every login with room
+ * by a fresh or stale read that is known personal, then whose plan was never read (planRank): a session moved to a seat
+ * cannot switch again.
  */
 export function pickAfterStop(
   view: View,
@@ -350,8 +359,10 @@ export function pickAfterStop(
     }
     return undefined
   }
-  // A seat the session moves to holds it there for good: a personal login with room, fresh or stale, goes first.
-  return pickIn(open.filter(a => !isSeat(a)), ['fresh', 'stale']) ?? pickIn(open, STOP_TIERS)
+  // A seat the session moves to holds it there for good: a known personal login with room, fresh or stale, goes first,
+  // then one whose plan was never read (planRank).
+  const [personal, planUnread] = byPlanRank(open)
+  return pickIn(personal, ['fresh', 'stale']) ?? pickIn(planUnread, ['fresh', 'stale']) ?? pickIn(open, STOP_TIERS)
 }
 
 const finiteOr = (at: number): number | undefined => (Number.isFinite(at) ? at : undefined)
@@ -388,16 +399,18 @@ const LAUNCH_WHY: Record<'room' | 'nonzero' | 'reset', string> = {
  * The login new sessions start on, as `launchOn` picks among the signed-in
  * logins with room on every limit: the most room, the first in the list, the
  * soonest reset, or the one account named, else the next in the list after it
- * with room. A rule passes over a Team or Enterprise seat (isSeat) while a
- * personal login has room, and a login the rotation would leave at once while
- * another stays. Claude Code's own login is picked only by name, or while no
- * numbered one has room. Undefined while no login has room.
+ * with room. A rule passes over a login of a worse planRank (a plan never
+ * read, then a seat) while a better one has room, and a login the rotation
+ * would leave at once while another stays. Claude Code's own login is picked
+ * only by name, or while no numbered one that is no seat has room. Undefined
+ * while no login has room.
  */
 export function pickLaunch(view: View, now: number): Omit<LaunchPick, 'at'> | undefined {
   const ready = view.accounts.filter(a => view.health[a.id]?.kind === 'ok' && !isUnread(view, a) && hasRoom(view.readings[a.id], now))
   const picked = pickAmong(ready, view, now)
   if (picked?.slot !== '' || view.launchOn === `account:${picked.id}`) return picked
-  // The pass past Claude Code's own login takes no seat: a session started on one cannot switch.
+  // The pass past Claude Code's own login takes no seat, as a session started on one cannot switch; pickAmong ranks a
+  // known personal login before one whose plan was never read.
   const numbered = pickAmong(ready.filter(a => a.slot !== '' && !isSeat(a)), view, now)
   return numbered === undefined ? picked : { ...numbered, why: `${numbered.why}, past Claude Code's own login` }
 }
@@ -420,8 +433,8 @@ function pickAmong(ready: readonly Account[], view: View, now: number): Omit<Lau
   // with every login past that line, it picks among all with room, so a launch always has a login while one has room.
   // Before both, a rule starts no session on a seat while a personal login has room: a session started there cannot switch.
   const staying = ready.filter(a => !isSpent(view.readings[a.id], now, view.weekLeave))
-  const personal = (logins: readonly Account[]) => logins.filter(a => !isSeat(a))
-  const pool = [personal(staying), personal(ready), staying, ready].find(logins => logins.length > 0) ?? []
+  const [stayingRanked, readyRanked] = [byPlanRank(staying), byPlanRank(ready)]
+  const pool = [stayingRanked[0], readyRanked[0], stayingRanked[1], readyRanked[1], staying, ready].find(logins => logins.length > 0) ?? []
   const rule = on as 'room' | 'nonzero' | 'reset'
   if (rule === 'nonzero') return pick(pool[0], LAUNCH_WHY.nonzero)
   if (rule === 'room') return pick([...pool].sort((a, b) => room(b) - room(a))[0], LAUNCH_WHY.room)
@@ -1393,6 +1406,17 @@ const PLAN_WORDS: Readonly<Record<string, PlanTier>> = { max: 'Max', pro: 'Pro',
  * switching again (README, "Team and Enterprise accounts"). Not by seatTier, which only a profile read sets.
  */
 export const isSeat = (a: Pick<Account, 'plan'>): boolean => a.plan === 'team' || a.plan === 'enterprise'
+
+/**
+ * Which logins a pick takes first: 0 one known to be personal, 1 one whose plan was never read (it may be a seat),
+ * 2 a seat. The pick reads no plan itself: a plan never read ranks after every known personal login.
+ */
+const planRank = (a: Pick<Account, 'plan'>): number => (a.plan === undefined ? 1 : isSeat(a) ? 2 : 0)
+/** `logins` split by planRank, best first, each group in list order. */
+const byPlanRank = (logins: readonly Account[]): [Account[], Account[], Account[]] => {
+  const ranked = (rank: number) => logins.filter(a => planRank(a) === rank)
+  return [ranked(0), ranked(1), ranked(2)]
+}
 
 /**
  * A login's plan by its name: the one its profile names; else its sign-in's tier, Max 20x being Ultra (the
