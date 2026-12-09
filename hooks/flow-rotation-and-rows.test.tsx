@@ -231,7 +231,7 @@ test('where Claude Code\'s security policy refuses switching, as on a Team seat,
   expect(w.toasts.filter(notice)).toHaveLength(1)
   // On the normal login, a personal sign-in there gives the next session one that can switch.
   expect(w.toasts.find(notice)).toMatch(
-    /session that starts on a Team or Enterprise account\. Fix: \/login with your personal \(Pro or Max\) account\. Quit \(in a background session, \/stop: \/exit only detaches\), then run: claude --resume session-1\./,
+    /session that starts on a Team or Enterprise account, and the switcher's stop hook does not run in it, so it is not moved to a login with room when a usage limit stops it\. Fix: \/login with your personal \(Pro or Max\) account\. Quit \(in a background session, \/stop: \/exit only detaches\), then run: claude --resume session-1\./,
   )
   // The login in use runs out: no switch is tried, and what to do about it is said once.
   w.usage['tok-1'] = [95, 41]
@@ -271,7 +271,7 @@ test('where the policy starts refusing once the mod has moved the session to a s
   const notice = w.toasts.filter(t => /^Can't switch accounts/.test(t))
   expect(notice).toHaveLength(1)
   expect(notice[0]).toMatch(
-    /starts or reloads plugins\. Fix: Quit \(in a background session, \/stop: \/exit only detaches\), then run: claude --resume session-1\. Not \/restart, which keeps this account\./,
+    /starts or reloads plugins, and the switcher's stop hook does not run in it, so it is not moved to a login with room when a usage limit stops it\. Fix: Quit \(in a background session, \/stop: \/exit only detaches\), then run: claude --resume session-1\. Not \/restart, which keeps this account\./,
   )
   expect(notice[0]).not.toMatch(/\/login/)
   const pane = await $.ui.mount({ plugin: 'account-rotator', surface: 'terminal', component: 'Pane', requestId: 'claude-accounts', props: PANE_PROPS })

@@ -903,7 +903,7 @@ test('a session that can\'t switch says to stop a background session, which /exi
   const onSeat = { ...view({ '1': [10, 10], '2': [100, 30] }), activeId: '2', sessionId: 'session-1', isSwitchBlocked: true }
   expect(restartSteps(onSeat)).toBe('Quit (in a background session, /stop: /exit only detaches), then run: claude --resume session-1')
   expect(restartSteps({ ...onSeat, sessionId: undefined })).toMatch(/then run: claude --continue$/)
-  expect(blockedAdvice(onSeat)).toMatch(/starts or reloads plugins\. Fix: Quit \(in a background session, \/stop: \/exit only detaches\), then run: claude --resume session-1\. Not \/restart/)
+  expect(blockedAdvice(onSeat)).toMatch(/starts or reloads plugins, and the switcher's stop hook does not run in it, so it is not moved to a login with room when a usage limit stops it\. Fix: Quit \(in a background session, \/stop: \/exit only detaches\), then run: claude --resume session-1\. Not \/restart/)
   expect(blockedAdvice(onSeat)).not.toMatch(/\/login/)
   // Started on a seat as Claude Code's login: a personal sign-in there first, or the new session starts on the seat again.
   const onLogin = { ...view({ '1': [100, 30], '2': [10, 10] }), sessionId: 'session-1', isSwitchBlocked: true }

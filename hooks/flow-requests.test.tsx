@@ -2792,7 +2792,12 @@ test('a stop where Claude Code\'s policy refuses switching logs that it stayed f
   w.usage['tok-1'] = [100, 41]
   await $.classic.StopFailure({ error: 'rate_limit' })
   await clock.settle()
-  expect(whats(stopLogOf(store, w))).toEqual([STOP_RATE_LIMIT, 'stayed: switching blocked'])
+  // The boot check met the refusal first, and blocked() logged it once (puma-d4se6).
+  expect(whats(stopLogOf(store, w))).toEqual([
+    "switch refused by Claude Code's policy: this session is not moved at a usage limit, and the switcher's stop hook does not run in it",
+    STOP_RATE_LIMIT,
+    'stayed: switching blocked',
+  ])
 })
 
 // ---------------------------------------------------------------- puma-9arph.37: a stop whose own read throws

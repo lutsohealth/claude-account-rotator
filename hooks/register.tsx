@@ -1249,6 +1249,7 @@ async function blocked($: Host): Promise<boolean> {
   const text = blockedText(view)
   $.ui.toast(text, { timeoutMs: 15_000 })
   notify($, text)
+  void logStop($, "switch refused by Claude Code's policy: this session is not moved at a usage limit, and the switcher's stop hook does not run in it")
   return true
 }
 
