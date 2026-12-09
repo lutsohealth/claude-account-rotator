@@ -1,6 +1,6 @@
 import type { Account, Reading, RowPart, View } from '../types'
 import { HAS_FABLE_WEEK, LEAVE_FIVE_HOUR, SAME_RESET_MS, USED_CELLS, cellsOf, companyOf, fitLine1, hasFiveHour, hasNoFiveHour } from './model'
-import { isFableSpent, isWeekSpent, planName, resetAhead, statePart, trimEnd, usedParts, windowPct } from './model'
+import { isFableSpent, isWeekSpent, planName, reservedAccount, resetAhead, statePart, trimEnd, usedParts, windowPct } from './model'
 import type { Reset } from './model'
 
 // ---------------------------------------------------------------- the accounts layout
@@ -180,6 +180,7 @@ export function seatLine(view: View, a: Account, width: number, timeZone?: strin
     ...(org === '' ? [] : [{ text: org, shrink: 'company' as const }]),
     { text: ' '.repeat(Math.max(0, columns.org - [...org].length)) },
     ...statePart(view, a, timeZone),
+    ...(reservedAccount(view)?.id === a.id ? [{ text: ' · Reserved' }] : []),
   ]
   const end = endOf(view, a)
   return { parts: fitLine1(parts, width - end.cells - LINE_GAP), end }

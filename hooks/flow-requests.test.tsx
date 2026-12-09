@@ -54,6 +54,56 @@ test('a continue-text request with text null clears the line, and the next Fable
   expect([store.has('fable-continue-text'), resultOf(w, N1)?.ok, w.asUser]).toEqual([false, true, [false]])
 })
 
+// puma-lfs7j: `account-rotator account reserve` sets or clears the stored `reserved` through a session's request.
+const RESERVE_LOGINS = { accounts: [{ id: '1', slot: '', email: 'one@example.com', orgId: 'org-one@example.com' }, { id: '2', slot: SLOT2, email: 'two@example.com', orgId: 'org-two@example.com' }] }
+/** A reserve request as bin/account-rotator writes one; `fields` stands in for its `by` and `keepPercent`, or what a hand put there. */
+const reserveRequest = (nonce: string, storeId: unknown, at: number, fields: Record<string, unknown>) => JSON.stringify({ kind: 'reserve', nonce, at, id: '2', store: storeId, ...fields })
+
+/** The reserve request `fields` says, applied at the next minute: the store it left, and the answer. */
+async function reserveAnswer($: Engine, on: On, fields: Record<string, unknown>, kept: Record<string, unknown> = {}): Promise<{ stored: unknown; answer: Record<string, unknown> | undefined }> {
+  const w = fresh()
+  w.keychain['Claude Code-credentials'] = blob('tok-1')
+  w.keychain[await keychainItem(SLOT2)] = blob('tok-2')
+  w.usage['tok-1'] = [10, 20]
+  w.usage['tok-2'] = [10, 20]
+  // The status read names each login's organization `org-<email>`, so a merge keeps the stored identities.
+  w.emails = { '': 'one@example.com', [SLOT2]: 'two@example.com' }
+  const store = new Map<string, unknown>(Object.entries({ ...RESERVE_LOGINS, 'rotate-to': 'off', ...kept }))
+  const clock = world(on, w, store)
+  await start($, clock)
+  await clock.advance(60_000)
+  w.files[`${REQUESTS}/${N1}.json`] = reserveRequest(N1, store.get('store-id'), await clock.now(), fields)
+  await clock.advance(60_000)
+  return { stored: store.get('reserved'), answer: resultOf(w, N1) }
+}
+
+test('a reserve request keeps the login it names in reserve, by its email and org', async ($, on) => {
+  const set = await reserveAnswer($, on, { by: 'two@example.com|org-two@example.com', keepPercent: 10 })
+  expect([set.answer?.ok, set.stored]).toEqual([true, { by: 'two@example.com|org-two@example.com', keepPercent: 10 }])
+})
+
+test('a reserve request with a null by clears the reserve', async ($, on) => {
+  const cleared = await reserveAnswer($, on, { by: null }, { reserved: { by: 'two@example.com|org-two@example.com', keepPercent: 10 } })
+  expect([cleared.answer?.ok, cleared.stored]).toEqual([true, undefined])
+})
+
+const REFUSED_RESERVES: [string, Record<string, unknown>][] = [
+  ['a login the store does not list', { by: 'nobody@example.com|org-x', keepPercent: 10 }],
+  ['a keep of 100', { by: 'two@example.com|org-two@example.com', keepPercent: 100 }],
+  ['a keep that is text', { by: 'two@example.com|org-two@example.com', keepPercent: '10' }],
+  ['no keep', { by: 'two@example.com|org-two@example.com' }],
+  ['no by', { keepPercent: 10 }],
+  ['a by with no org', { by: 'two@example.com', keepPercent: 10 }],
+]
+
+for (const [name, fields] of REFUSED_RESERVES) {
+  test(`a reserve request with ${name} is refused with an answer and keeps the reserve as it was`, async ($, on) => {
+    const kept = { by: 'one@example.com|org-one@example.com', keepPercent: 5 }
+    const { stored, answer } = await reserveAnswer($, on, fields, { reserved: kept })
+    expect([name, answer?.ok, stored]).toEqual([name, false, kept])
+  })
+}
+
 // RULING 5287: a request a hand wrote, malformed or with a text the CLI refuses, is refused by the session too.
 const REFUSED_TEXTS: [string, Record<string, unknown>][] = [
   ['501 characters', { text: 'a'.repeat(501) }],

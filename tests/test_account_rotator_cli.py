@@ -750,6 +750,82 @@ class ContinueText(RequestCase):
         self.assertEqual(offenders, [])
 
 
+class ListReserved(StoreCase):
+    """puma-lfs7j: `list --json` marks the one login the store's `reserved` names, by its email and orgId, with its keep percent."""
+
+    def accounts(self, reserved: object) -> dict[str, dict]:
+        store = json.loads(json.dumps(self.fixture["store"]))
+        store["accounts"][0]["orgId"] = "org-ultra"
+        # The same email in another organization, as a Team seat is: it is not the reserved login.
+        store["accounts"][1].update({"email": store["accounts"][0]["email"], "orgId": "org-team"})
+        store["reserved"] = reserved
+        listed = json.loads(self.list_in_process("--json", store=self.write("reserved.json", store))[1])["result"]["accounts"]
+        return {a["id"]: a for a in listed}
+
+    def test_json_marks_the_reserved_row_with_its_keep_percent_and_no_other_row(self) -> None:
+        rows = self.accounts({"by": "andres@lutsohealth.com|org-ultra", "keepPercent": 10})
+        self.assertEqual((rows["1"].get("reserved"), "reserved" in rows["2"]), ({"keepPercent": 10}, False))
+
+    def test_json_marks_no_row_for_a_reserve_that_names_none_or_that_the_mod_never_writes(self) -> None:
+        corpus = [None, {"by": "nobody@example.com|org-x", "keepPercent": 10}, {"by": "andres@lutsohealth.com|org-ultra", "keepPercent": 100},
+                  {"by": "andres@lutsohealth.com|org-ultra", "keepPercent": "10"}, {"by": "andres@lutsohealth.com|org-ultra"}, {"keepPercent": 10}, "andres@lutsohealth.com|org-ultra", []]
+        marked = {str(reserved): [i for i, a in self.accounts(reserved).items() if "reserved" in a] for reserved in corpus}
+        self.assertEqual(marked, {str(reserved): [] for reserved in corpus})
+
+
+class Reserve(RequestCase):
+    """puma-lfs7j: `account reserve` names the login the picks keep in reserve, by its email and orgId, through a session's
+    request, as `account select` does: the CLI never writes the store."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        store = json.loads(self.store.read_text(encoding="utf-8"))
+        store["accounts"][0]["orgId"] = "org-ultra"
+        store["accounts"].append({"id": "4", "slot": "/home/test/.claude/accounts/4", "orgId": "org-four"})
+        self.write(STORE, store)
+
+    def reserve(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return run(CLI, "account", "reserve", *args, env=self.env())
+
+    def test_a_reserve_leaves_a_request_naming_the_email_and_org_and_the_percent(self) -> None:
+        self.answer(True, "reserved")
+        done = self.reserve("--account", "1", "--keep", "10", "--wait", "10")
+        request = {k: getattr(self, "seen", {}).get(k) for k in ("kind", "id", "by", "keepPercent", "store")}
+        self.assertEqual((done.returncode, request), (0, {"kind": "reserve", "id": "1", "by": "andres@lutsohealth.com|org-ultra", "keepPercent": 10, "store": "store-abc"}), done.stderr)
+
+    def test_clear_leaves_a_request_whose_by_is_null(self) -> None:
+        self.answer(True, "cleared")
+        done = self.reserve("--clear", "--wait", "10")
+        seen = getattr(self, "seen", {})
+        self.assertEqual((done.returncode, seen.get("kind"), "by" in seen, seen.get("by")), (0, "reserve", True, None), done.stderr)
+
+    def test_an_account_that_cannot_be_named_or_a_percent_not_a_whole_number_0_to_99_exits_2_with_one_line_before_any_request(self) -> None:
+        corpus = {
+            "no such account": ("--account", "9", "--keep", "10"),
+            "no orgId": ("--account", "2", "--keep", "10"),
+            "no email": ("--account", "4", "--keep", "10"),
+            **{f"keep {keep!r}": ("--account", "1", "--keep", keep) for keep in ("-1", "100", "5.5", "abc", "", "1e1", " 7")},
+            "no --keep": ("--account", "1"),
+            "no --account": ("--keep", "10"),
+            "nothing": (),
+            "--clear with --keep": ("--clear", "--keep", "10"),
+        }
+        offenders = {}
+        for name, args in corpus.items():
+            done = self.reserve(*args, "--wait", "0.2")
+            if done.returncode != 2 or len(done.stderr.strip().splitlines()) != 1 or "--help" not in done.stderr or self.requests.exists():
+                offenders[name] = (done.returncode, done.stderr, self.requests.exists())
+        self.assertEqual(offenders, {})
+
+    def test_a_keep_of_0_and_of_99_is_taken(self) -> None:
+        for keep in ("0", "99"):
+            self.assertEqual(self.reserve("--account", "1", "--keep", keep, "--wait", "0.2").returncode, 3, keep)
+
+    def test_account_help_lists_the_verb(self) -> None:
+        done = run(CLI, "account", "--help")
+        self.assertEqual((done.returncode, "reserve" in done.stdout), (0, True))
+
+
 class Use(RequestCase):
     """C12 (puma-eslxj.13, RULING 4624): `account use` moves the one session that runs it. The mod sets a mark in the
     environment of its Bash children; the request names it and only that session applies it, during the Bash call."""
