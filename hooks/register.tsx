@@ -1237,7 +1237,7 @@ async function useSlot($: Host, slot: string): Promise<void> {
 
 /**
  * Claude Code's security policy refuses switching in this session: says so
- * once, as a toast and a notification, and the pane says so while it lasts.
+ * once, as a toast, a notification and one stop-log line, and the pane says so while it lasts.
  * False when it was said already.
  */
 async function blocked($: Host): Promise<boolean> {
