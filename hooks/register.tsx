@@ -970,6 +970,7 @@ async function setReserved($: Host, by: unknown, keepPercent: unknown): Promise<
   if (by === null) {
     await $.store.delete('reserved')
     await setView($, v => ({ ...v, reserved: undefined }))
+    await saveLaunchPick($)
     return { ok: true, message: 'cleared: no login is kept in reserve' }
   }
   const reserved = reservedFrom({ by, keepPercent })
@@ -979,6 +980,7 @@ async function setReserved($: Host, by: unknown, keepPercent: unknown): Promise<
   if (named === undefined) return { ok: false, message: `no login on this store is ${reserved.by}` }
   await $.store.set('reserved', reserved)
   await setView($, v => ({ ...v, reserved }))
+  await saveLaunchPick($)
   return { ok: true, message: `${labelOf(accounts, named.id)} is kept in reserve: picked after the other personal logins and before a Team or Enterprise seat, only while more than ${reserved.keepPercent}% of its week is left` }
 }
 

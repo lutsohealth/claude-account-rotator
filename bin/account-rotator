@@ -490,20 +490,25 @@ def reserve_of(data: dict) -> dict | None:
     whole percent 0 to 99; else None."""
     stored = data.get("reserved")
     by, keep = (stored.get("by"), stored.get("keepPercent")) if isinstance(stored, dict) else (None, None)
-    is_keep = isinstance(keep, int) and not isinstance(keep, bool) and 0 <= keep <= RESERVE_KEEP_MAX
-    return {"by": by, "keepPercent": keep} if isinstance(by, str) and re.fullmatch(r"[^|]+\|[^|]+", by) and is_keep else None
+    # As JavaScript's Number.isInteger: a whole number written 10.0 counts, a bool or a fraction does not.
+    is_keep = isinstance(keep, (int, float)) and not isinstance(keep, bool) and keep == keep // 1 and 0 <= keep <= RESERVE_KEEP_MAX
+    return {"by": by, "keepPercent": int(keep)} if isinstance(by, str) and re.fullmatch(r"[^|]+\|[^|]+", by) and is_keep else None
+
+
+def reserve_syntax(account: str | None, keep: str | None, clear: bool) -> None:
+    """Refuses the flags `reserve` cannot take, before the store is read, so a bad flag is exit 2 whatever the store."""
+    if clear and (account is not None or keep is not None):
+        raise UsageError("--clear takes no --account or --keep; or see --help")
+    if not clear and (account is None or keep is None):
+        raise UsageError("account reserve takes --account and --keep, or --clear; or see --help")
+    if keep is not None and not re.fullmatch(r"[0-9]{1,2}", keep):
+        raise UsageError(f"--keep {keep!r} is not a whole number from 0 to {RESERVE_KEEP_MAX}, the percent of its week the login keeps; or see --help")
 
 
 def reserve_request(data: dict, account: str | None, keep: str | None, clear: bool) -> tuple[str, dict]:
     """The account id and the request fields `reserve` asks for: refused here, before any request, as the session would."""
-    if clear:
-        if account is not None or keep is not None:
-            raise UsageError("--clear takes no --account or --keep; or see --help")
+    if clear or account is None or keep is None:
         return "", {"kind": "reserve", "by": None}
-    if account is None or keep is None:
-        raise UsageError("account reserve takes --account and --keep, or --clear; or see --help")
-    if not re.fullmatch(r"[0-9]{1,2}", keep):
-        raise UsageError(f"--keep {keep!r} is not a whole number from 0 to {RESERVE_KEEP_MAX}, the percent of its week the login keeps; or see --help")
     try:
         found = resolve(data, account)
     except UsageError as error:
@@ -751,6 +756,12 @@ def main(argv: list[str] | None = None, *, now: float | None = None, zone: tzinf
         except UsageError as error:
             print(f"account-rotator: {error}", file=sys.stderr)
             return EXIT_USAGE
+    try:
+        if args.verb == "reserve":
+            reserve_syntax(args.account, args.keep, args.clear)
+    except UsageError as error:
+        print(f"account-rotator: {error}", file=sys.stderr)
+        return EXIT_USAGE
     try:
         store, data = read(args.store)
         check(data, store)

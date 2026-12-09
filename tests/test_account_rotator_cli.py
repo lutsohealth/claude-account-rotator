@@ -766,6 +766,11 @@ class ListReserved(StoreCase):
         rows = self.accounts({"by": "andres@lutsohealth.com|org-ultra", "keepPercent": 10})
         self.assertEqual((rows["1"].get("reserved"), "reserved" in rows["2"]), ({"keepPercent": 10}, False))
 
+    # RESERVE-JSON (Codex round 1): the mod's Number.isInteger takes 10.0, so the CLI reads it as the same 10.
+    def test_json_marks_the_row_for_a_whole_keep_written_as_10_point_0(self) -> None:
+        rows = self.accounts({"by": "andres@lutsohealth.com|org-ultra", "keepPercent": 10.0})
+        self.assertEqual(rows["1"].get("reserved"), {"keepPercent": 10})
+
     def test_json_marks_no_row_for_a_reserve_that_names_none_or_that_the_mod_never_writes(self) -> None:
         corpus = [None, {"by": "nobody@example.com|org-x", "keepPercent": 10}, {"by": "andres@lutsohealth.com|org-ultra", "keepPercent": 100},
                   {"by": "andres@lutsohealth.com|org-ultra", "keepPercent": "10"}, {"by": "andres@lutsohealth.com|org-ultra"}, {"keepPercent": 10}, "andres@lutsohealth.com|org-ultra", []]
@@ -816,6 +821,11 @@ class Reserve(RequestCase):
             if done.returncode != 2 or len(done.stderr.strip().splitlines()) != 1 or "--help" not in done.stderr or self.requests.exists():
                 offenders[name] = (done.returncode, done.stderr, self.requests.exists())
         self.assertEqual(offenders, {})
+
+    # RESERVE-EXIT (Codex round 1): arguments are judged before the store is read, so a bad keep is exit 2 whatever the store.
+    def test_a_bad_keep_exits_2_even_when_the_store_cannot_be_read(self) -> None:
+        done = self.reserve("--account", "3", "--keep", "nope", "--store", str(self.tmp / "missing.json"))
+        self.assertEqual((done.returncode, len(done.stderr.strip().splitlines()), "--help" in done.stderr), (2, 1, True), done.stderr)
 
     def test_a_keep_of_0_and_of_99_is_taken(self) -> None:
         for keep in ("0", "99"):
