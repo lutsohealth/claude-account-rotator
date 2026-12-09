@@ -1167,6 +1167,9 @@ export function isOnNormalLogin(view: View): boolean {
   return (view.accounts.find(a => a.id === view.activeId)?.slot ?? '') === ''
 }
 
+/** The clause `blockedAdvice` adds: where Claude Code's policy refuses a switch, its security default also passes the mod's classic.StopFailure hook over. */
+const STOP_HOOK_SKIPPED = "and the switcher's stop hook does not run in it, so it is not moved to a login with room when a usage limit stops it."
+
 /**
  * Why switching is blocked, and how to get a session that can switch. One on
  * the normal login started on a Team seat: signing that login in to a personal
@@ -1177,10 +1180,10 @@ export function isOnNormalLogin(view: View): boolean {
  */
 export function blockedAdvice(view: View): string {
   return isOnNormalLogin(view)
-    ? "Claude Code doesn't let plugins switch accounts in a session that starts on a Team or Enterprise account. " +
-        `Fix: /login with your personal (Pro or Max) account. ${restartSteps(view)}.`
-    : "Claude Code doesn't let plugins switch accounts once a session on a Team or Enterprise account starts or reloads plugins. " +
-        `Fix: ${restartSteps(view)}. Not /restart, which keeps this account.`
+    ? "Claude Code doesn't let plugins switch accounts in a session that starts on a Team or Enterprise account, " +
+        `${STOP_HOOK_SKIPPED} Fix: /login with your personal (Pro or Max) account. ${restartSteps(view)}.`
+    : "Claude Code doesn't let plugins switch accounts once a session on a Team or Enterprise account starts or reloads plugins, " +
+        `${STOP_HOOK_SKIPPED} Fix: ${restartSteps(view)}. Not /restart, which keeps this account.`
 }
 
 /** What the mod says once Claude Code's security default refuses switching. */
