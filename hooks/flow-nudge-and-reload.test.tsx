@@ -4,7 +4,7 @@ import type { Engine, MockClock } from 'claude-code/testing'
 import type { On, SessionRateLimit } from 'claude-code'
 import type { View } from '../types'
 import { LAUNCH_SLOT_KEY, NUDGE_LEAD_MS, NUDGE_TEXT, OWN_CONTINUE_MARGIN_MS, USAGE_CLAIM_WAIT_MS, USAGE_IDLE_MS, keychainItem } from './model'
-import { FABLE_HIT_STOP, FILL_NO_CAUSE, HOME, HOUR, N1, NOW, OTHER_WEEK, PANE_PROPS, PICKED_TWO, PLAIN, PLAIN_STOPS, REQUESTS, SLOT2, SLOT3, STOP_RATE_LIMIT, THREE_LOGINS, TWO_LOGINS, blob, carryClearRefusal, carryEndedOf, carryOnAnswers, clearSession, clearable, countdownWorld, fresh, isEnded, isSwitchedToast, kept, loggedWorld, mountPane, owedWorld, ownMark, pastOwed, queuedWorld, ran, refresh, refuseCarryClear, refusedOwedWorld, reloadedWorld, resultOf, sent, settleReal, slots, spentTwo, start, stopHeard, stopLogOf, turnStops, untilTick, useRequest, watchedView, whats, world } from './flow-harness'
+import { FABLE_HIT_STOP, FILL_NO_CAUSE, HOME, HOUR, N1, NOW, OTHER_WEEK, PANE_PROPS, PICKED_TWO, PLAIN, PLAIN_STOPS, REQUESTS, SLOT2, SLOT3, STOP_RATE_LIMIT, THREE_LOGINS, TWO_LOGINS, blob, carryClearRefusal, carryEndedOf, carryOnAnswers, clearSession, clearable, countdownWorld, debugLines, fresh, isEnded, isSwitchedToast, kept, loggedWorld, mountPane, owedWorld, ownMark, pastOwed, queuedWorld, ran, refresh, refuseCarryClear, refusedOwedWorld, reloadedWorld, resultOf, sent, settleReal, slots, spentTwo, start, stopHeard, stopLogOf, turnStops, untilTick, useRequest, watchedView, whats, world } from './flow-harness'
 import type { Around, World } from './flow-harness'
 
 /** What the look (every 15 s, v4 s.3) writes where it finds an open turn, or a fill that answers no 'dialog' (the kit's cannot). */
@@ -877,6 +877,43 @@ test('row h: a StopFailure with agent_id switches nothing, opens no episode and 
   expect([slots(w), w.submitted, w.spawned]).toEqual([[], [], []])
   // An episode would have the look write that nothing is queued; the one line is the agent's stop.
   expect(whats(stopLogOf(store, w))).toEqual(['stop heard from agent Explore: rate_limit, no switch'])
+})
+
+// Review R1 of fork PR 200 [HOOK-NAME-IN-STOP-LOG]: an agent's name is its author's free text, and a stop-log entry holds
+// no email; so the name is written only as a plain identifier, in the store and in the debug line that stands for it.
+const EMAIL_NAMED = { error: 'server_error', agent_id: 'agent-1', agent_type: 'person@example.test' }
+const CUSTOM_AGENT_STOP = 'stop heard from a custom agent: server_error, no switch'
+
+test('Review R1 control: a session with a mark keeps no email-shaped agent name in its stop-log', async ($, on) => {
+  const w = fresh()
+  const { store, clock } = await loggedWorld(on, w)
+  await start($, clock)
+  await $.classic.StopFailure(EMAIL_NAMED)
+  await clock.settle()
+  expect(whats(stopLogOf(store, w))).toEqual([CUSTOM_AGENT_STOP])
+})
+
+test('Review R1 instance: a refused mark puts no email-shaped agent name in the debug line', async ($, on) => {
+  const w = fresh()
+  w.refuseMark = true
+  const { clock } = await loggedWorld(on, w)
+  await start($, clock)
+  await $.classic.StopFailure(EMAIL_NAMED)
+  await clock.settle()
+  expect(debugLines(w, 'stop-log failed')).toEqual([`account-rotator: stop-log failed (${CUSTOM_AGENT_STOP}): Error: no session mark (its set was refused)`])
+})
+
+test('Review R1 class: a failed stop-log write puts no email-shaped agent name in the debug line', async ($, on) => {
+  const w = fresh()
+  const { clock } = await loggedWorld(on, w)
+  await start($, clock)
+  w.onStoreSet = key => {
+    if (key.startsWith('stop-log:')) throw new Error('disk full')
+  }
+  await $.classic.StopFailure(EMAIL_NAMED)
+  await clock.settle()
+  // The entry the line names, up to its error, whose text is the harness's own.
+  expect(debugLines(w, 'stop-log failed').map(line => line.slice(0, line.indexOf(')') + 1))).toEqual([`account-rotator: stop-log failed (${CUSTOM_AGENT_STOP})`])
 })
 
 test('row i: an open turn that never ends holds every Escape and the stop-log names the wait once', async ($, on) => {

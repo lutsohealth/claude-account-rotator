@@ -3351,4 +3351,25 @@ test('a stop-log write that fails, its debug line failing too, leaves the stop-l
   expect(whats(stopLogOf(store, w))).toEqual([STOP_RATE_LIMIT, 'stayed: rotation off'])
 })
 
+// puma-ywf0c: a session whose mark was refused has no stop-log key, so each entry it cannot keep is a debug line naming it.
+test('a stop on a session whose mark was refused leaves one debug line per stop-log entry it could not keep', async ($, on) => {
+  const w = fresh()
+  w.refuseMark = true
+  const { clock } = await loggedWorld(on, w, { 'rotate-to': 'off' })
+  await start($, clock)
+  await $.classic.StopFailure({ error: 'rate_limit' })
+  await clock.settle()
+  const lost = (what: string) => `account-rotator: stop-log failed (${what}): Error: no session mark (its set was refused)`
+  expect(debugLines(w, 'stop-log failed')).toEqual([lost(STOP_RATE_LIMIT), lost('stayed: rotation off')])
+})
+
+test('a stop on a session whose mark was set leaves no stop-log failed line', async ($, on) => {
+  const w = fresh()
+  const { store, clock } = await loggedWorld(on, w, { 'rotate-to': 'off' })
+  await start($, clock)
+  await $.classic.StopFailure({ error: 'rate_limit' })
+  await clock.settle()
+  expect([whats(stopLogOf(store, w)), debugLines(w, 'stop-log failed')]).toEqual([[STOP_RATE_LIMIT, 'stayed: rotation off'], []])
+})
+
 // ---------------------------------------------------------------- puma-9arph.34 C: one Escape frees a carry-on held under the limit modal
