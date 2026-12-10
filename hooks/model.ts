@@ -1,4 +1,4 @@
-import type { Account, BodyRead, CheckError, Fill, FiveHourLimit, FooterStyle, Glyphs, Health, Highlight, LaunchOn, LaunchPick, Mark, PlanTier, Reading, RotateTo, RotatorRequest, Row, RowPart, ShownWindow, StopProof, StoredRows, StoredRun, StoredWindows, UsageDue, UsageWindow, View } from '../types'
+import type { Account, BodyRead, CheckError, Fill, FiveHourLimit, FooterStyle, Glyphs, Health, Highlight, LaunchOn, LaunchPick, Mark, PlanTier, Reading, Reserved, RotateTo, RotatorRequest, Row, RowPart, ShownWindow, StopProof, StoredRows, StoredRun, StoredWindows, UsageDue, UsageWindow, View } from '../types'
 
 /** Leave a login once its 5-hour window is this full (percent). */
 export const LEAVE_FIVE_HOUR = 90
@@ -57,6 +57,31 @@ export function fiveHourLimitFrom(value: unknown): FiveHourLimit {
 /** The week left at which the session leaves, as stored: a whole number 0 to 99, else the default. */
 export function weekLeaveFrom(value: unknown): number {
   return Number.isInteger(value) && (value as number) >= 0 && (value as number) <= WEEK_LEAVE_MAX ? (value as number) : DEFAULT_WEEK_LEAVE
+}
+
+/** The reserve as stored: `by` an `email|orgId` identity and `keepPercent` a whole number 0 to 99; anything else is none. */
+export function reservedFrom(value: unknown): Reserved | undefined {
+  const v = typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {}
+  const [by, keep] = [v.by, v.keepPercent]
+  const isKeep = typeof keep === 'number' && Number.isInteger(keep) && keep >= 0 && keep <= WEEK_LEAVE_MAX
+  return typeof by === 'string' && /^[^|]+\|[^|]+$/.test(by) && isKeep ? { by, keepPercent: keep } : undefined
+}
+
+/** The login the reserve names, found by the email and orgId a reading's `by` carries, so the reserve follows it across a slot or id change. */
+export function reservedAccount(view: Pick<View, 'accounts' | 'reserved'>): Account | undefined {
+  const by = view.reserved?.by
+  return by === undefined ? undefined : view.accounts.find(a => typeof a.email === 'string' && bodyIdentity({ email: a.email, orgId: a.orgId }) === by)
+}
+
+/** The week left, percent, at which a session leaves login `id`: the host's `weekLeave`, and for the reserved login its keepPercent where that is more. */
+export function weekLeaveOf(view: View, id: string): number {
+  const host = view.weekLeave ?? DEFAULT_WEEK_LEAVE
+  return view.reserved !== undefined && reservedAccount(view)?.id === id ? Math.max(host, view.reserved.keepPercent) : host
+}
+
+/** Whether `a` is the reserved login with no more than keepPercent of its week left on `r`: no pick takes it. */
+export function isAtReserveLine(view: View, a: Account, r: Reading | undefined, now: number): boolean {
+  return view.reserved !== undefined && reservedAccount(view)?.id === a.id && isWeekSpent(r, now, view.reserved.keepPercent)
 }
 
 const LAUNCH_RULES: readonly LaunchOn[] = ['room', 'nonzero', 'reset']
@@ -179,7 +204,7 @@ export function wordingClass(said: string | undefined): Wording {
 
 export function shouldLeave(view: View, now: number, need?: Need): boolean {
   const r = view.readings[view.activeId]
-  return view.health[view.activeId]?.kind === 'login-needed' || isSpent(r, now, view.weekLeave) || (need === 'fable' && isFableSpent(r, now))
+  return view.health[view.activeId]?.kind === 'login-needed' || isSpent(r, now, weekLeaveOf(view, view.activeId)) || (need === 'fable' && isFableSpent(r, now))
 }
 
 /**
@@ -214,7 +239,7 @@ export function pickTarget(view: View, now: number, need?: Need): Account | unde
     a =>
       a.id !== view.activeId &&
       view.health[a.id]?.kind === 'ok' &&
-      !isSpent(view.readings[a.id], now, view.weekLeave) &&
+      !isSpent(view.readings[a.id], now, weekLeaveOf(view, a.id)) &&
       !(isFable && isFableSpent(view.readings[a.id], now)),
   )
   // The first tier with a login in it: for the Fable week, a login read for it; then a login whose usage
@@ -222,8 +247,8 @@ export function pickTarget(view: View, now: number, need?: Need): Account | unde
   // A login whose check failed before a profile call named its sign-in is never tried: it may hold another login.
   // A tier, not a sort: an unread login reads as all room, and `order` walks the list, not a ranking.
   // By planRank first: a seat holds a session for good, so a known personal login goes first, then one whose plan was
-  // never read, then a seat; the tiers below rank inside each.
-  for (const pool of byPlanRank(open)) {
+  // never read, then the reserved login (open only above its line), then a seat; the tiers below rank inside each.
+  for (const pool of byPlanRank(open, reservedAccount(view))) {
     const known = pool.filter(a => !isUnread(view, a))
     const unreadTried = pool.filter(a => isUnread(view, a) && view.checkErrors?.[a.id]?.isUsageRead === true)
     const fableRead = isFable ? known.filter(a => view.readings[a.id]?.fable !== undefined) : []
@@ -304,7 +329,7 @@ function freesAt(view: View, id: string, r: Reading | undefined, now: number, ne
  * leaves the mark, which covers the lag of a read after a stop. A spent-old answer lists the tier (`spentOld`), the logins
  * a stop reads live before it tries any of them blind. A Team or Enterprise seat comes only after every login with room
  * by a fresh or stale read that is known personal, then whose plan was never read (planRank): a session moved to a seat
- * cannot switch again.
+ * cannot switch again. The reserved login (`view.reserved`) comes after both and before a seat, only above its line.
  */
 export function pickAfterStop(
   view: View,
@@ -318,7 +343,7 @@ export function pickAfterStop(
   const isFable = need === 'fable'
   const counts: Record<string, Reading | undefined> = {}
   for (const a of view.accounts) counts[a.id] = raw[a.id] && counted(raw[a.id] as Reading, view.fiveHourLimit, now)
-  const hasRoom = (r: Reading) => !isSpent(r, now, view.weekLeave) && !(isFable && isFableSpent(r, now))
+  const hasRoom = (a: Account, r: Reading) => !isSpent(r, now, weekLeaveOf(view, a.id)) && !(isFable && isFableSpent(r, now))
   const isIdle = (a: Account): boolean => {
     const health = view.health[a.id]
     return health?.kind === 'ok' && health.isIdle === true
@@ -328,16 +353,16 @@ export function pickAfterStop(
   const isFableOld = (r: Reading): boolean => isFable && r.fable !== undefined && now - (r.fable.at ?? r.at) > FRESH_READ_MS
   const tierOf = (a: Account): StopTier | undefined => {
     const r = counts[a.id]
-    if (live.has(a.id) && r !== undefined && !hasRoom(r)) return undefined
+    if (live.has(a.id) && r !== undefined && !hasRoom(a, r)) return undefined
     if (isMarked(view, a.id, now)) return 'spent-old'
     const error = view.checkErrors?.[a.id]
     if (r === undefined) return error === undefined || error.isUsageRead === true ? 'unread' : undefined
     // An idle login's read is as old as it is and no read will follow: stale, whatever its age.
     const isFresh = !isIdle(a) && now - r.at <= FRESH_READ_MS && !isFableOld(r) && !(error !== undefined && error.at > r.at)
-    if (isFresh) return hasRoom(r) ? 'fresh' : undefined
-    return hasRoom(r) ? 'stale' : 'spent-old'
+    if (isFresh) return hasRoom(a, r) ? 'fresh' : undefined
+    return hasRoom(a, r) ? 'stale' : 'spent-old'
   }
-  const isLiveRoom = (a: Account): boolean => live.has(a.id) && counts[a.id] !== undefined && hasRoom(counts[a.id] as Reading)
+  const isLiveRoom = (a: Account): boolean => live.has(a.id) && counts[a.id] !== undefined && hasRoom(a, counts[a.id] as Reading)
   const open = view.accounts.filter(a => a.id !== view.activeId && !tried.includes(a.id) && !untaken.has(a.id) && view.health[a.id]?.kind === 'ok')
   const pickIn = (pool: readonly Account[], tiers: readonly StopTier[]): (StopProof & { account: Account; spentOld?: Account[] }) | undefined => {
     for (const tier of tiers) {
@@ -360,9 +385,16 @@ export function pickAfterStop(
     return undefined
   }
   // A seat the session moves to holds it there for good: a known personal login with room, fresh or stale, goes first,
-  // then one whose plan was never read (planRank).
-  const [personal, planUnread] = byPlanRank(open)
-  return pickIn(personal, ['fresh', 'stale']) ?? pickIn(planUnread, ['fresh', 'stale']) ?? pickIn(open, STOP_TIERS)
+  // then one whose plan was never read (planRank), then the reserved login with room above its line. The blind tiers never
+  // take the reserved login: a read that shows it at its line, a stop's mark and no read at all all leave it where it is.
+  const reserved = reservedAccount(view)
+  const [personal, planUnread, reservedOnly] = byPlanRank(open, reserved)
+  return (
+    pickIn(personal, ['fresh', 'stale']) ??
+    pickIn(planUnread, ['fresh', 'stale']) ??
+    pickIn(reservedOnly, ['fresh', 'stale']) ??
+    pickIn(open.filter(a => a.id !== reserved?.id), STOP_TIERS)
+  )
 }
 
 const finiteOr = (at: number): number | undefined => (Number.isFinite(at) ? at : undefined)
@@ -398,20 +430,25 @@ const LAUNCH_WHY: Record<'room' | 'nonzero' | 'reset', string> = {
 /**
  * The login new sessions start on, as `launchOn` picks among the signed-in
  * logins with room on every limit: the most room, the first in the list, the
- * soonest reset, or the one account named, else the next in the list after it
- * with room. A rule passes over a login of a worse planRank (a plan never
+ * soonest reset, or the one account named, else the next after it with room
+ * by the same planRank, list order within a rank. A rule passes over a login of a worse planRank (a plan never
  * read, then a seat) while a better one has room, and a login the rotation
- * would leave at once while another stays. Claude Code's own login is picked
+ * would leave at once while another stays. The reserved login (`view.reserved`)
+ * ranks after a login whose plan was never read and before a seat, and is never
+ * taken at its line, a named one included. Claude Code's own login is picked
  * only by name, or while no numbered one that is no seat has room. Undefined
  * while no login has room.
  */
 export function pickLaunch(view: View, now: number): Omit<LaunchPick, 'at'> | undefined {
-  const ready = view.accounts.filter(a => view.health[a.id]?.kind === 'ok' && !isUnread(view, a) && hasRoom(view.readings[a.id], now))
+  const ready = view.accounts.filter(
+    a => view.health[a.id]?.kind === 'ok' && !isUnread(view, a) && hasRoom(view.readings[a.id], now) && !isAtReserveLine(view, a, view.readings[a.id], now),
+  )
   const picked = pickAmong(ready, view, now)
   if (picked?.slot !== '' || view.launchOn === `account:${picked.id}`) return picked
-  // The pass past Claude Code's own login takes no seat, as a session started on one cannot switch; pickAmong ranks a
-  // known personal login before one whose plan was never read.
-  const numbered = pickAmong(ready.filter(a => a.slot !== '' && !isSeat(a)), view, now)
+  // The pass past Claude Code's own login takes no seat, as a session started on one cannot switch, and not the reserved
+  // login, which ranks after every other personal login; pickAmong ranks a known personal login before one whose plan was never read.
+  const reserved = reservedAccount(view)
+  const numbered = pickAmong(ready.filter(a => a.slot !== '' && !isSeat(a) && a.id !== reserved?.id), view, now)
   return numbered === undefined ? picked : { ...numbered, why: `${numbered.why}, past Claude Code's own login` }
 }
 
@@ -421,20 +458,23 @@ function pickAmong(ready: readonly Account[], view: View, now: number): Omit<Lau
   const room = (a: Account) => availableNow(view.readings[a.id], now, 0) ?? roomLeft(view.readings[a.id]?.sevenDay, now) ?? 100
   // A view kept from before a hot reload lacks the setting: it reads as the default.
   const on = view.launchOn ?? DEFAULT_LAUNCH_ON
+  const reserved = reservedAccount(view)
+  // The first by planRank, the reserved login in its own group, and in list order inside the group.
+  const firstRanked = (logins: readonly Account[]) => byPlanRank(logins, reserved).find(group => group.length > 0)?.[0]
   if (on.startsWith('account:')) {
     const id = on.slice('account:'.length)
     const at = view.accounts.findIndex(a => a.id === id)
-    if (at === -1) return pick(ready[0], `${labelOf(view.accounts, id)} is not on the list, and it is the first with room`)
-    const after = [...view.accounts.slice(at), ...view.accounts.slice(0, at)]
-    const found = after.find(a => ready.includes(a))
-    return pick(found, found?.id === id ? 'you picked it' : `${labelOf(view.accounts, id)} has no room, and it is the next with room`)
+    if (at === -1) return pick(firstRanked(ready), `${labelOf(view.accounts, id)} is not on the list, and it is the first with room`)
+    const after = [...view.accounts.slice(at), ...view.accounts.slice(0, at)].filter(a => ready.includes(a))
+    if (after[0]?.id === id) return pick(after[0], 'you picked it')
+    return pick(firstRanked(after), `${labelOf(view.accounts, id)} has no room, and it is the next with room`)
   }
   // A rule starts no session on a login the rotation would leave at its first check, while another login stays;
   // with every login past that line, it picks among all with room, so a launch always has a login while one has room.
   // Before both, a rule starts no session on a seat while a personal login has room: a session started there cannot switch.
-  const staying = ready.filter(a => !isSpent(view.readings[a.id], now, view.weekLeave))
-  const [stayingRanked, readyRanked] = [byPlanRank(staying), byPlanRank(ready)]
-  const pool = [stayingRanked[0], readyRanked[0], stayingRanked[1], readyRanked[1], staying, ready].find(logins => logins.length > 0) ?? []
+  const staying = ready.filter(a => !isSpent(view.readings[a.id], now, weekLeaveOf(view, a.id)))
+  const [stayingRanked, readyRanked] = [byPlanRank(staying, reserved), byPlanRank(ready, reserved)]
+  const pool = [stayingRanked[0], readyRanked[0], stayingRanked[1], readyRanked[1], stayingRanked[2], readyRanked[2], staying, ready].find(logins => logins.length > 0) ?? []
   const rule = on as 'room' | 'nonzero' | 'reset'
   if (rule === 'nonzero') return pick(pool[0], LAUNCH_WHY.nonzero)
   if (rule === 'room') return pick([...pool].sort((a, b) => room(b) - room(a))[0], LAUNCH_WHY.room)
@@ -467,12 +507,13 @@ export function nextReset(view: View, now: number, need?: Need): number | undefi
 export function firstFreeAt(view: View, now: number, skip: ReadonlySet<string> = new Set()): number | undefined {
   const times = view.accounts.flatMap(a => {
     const r = view.readings[a.id]
-    if (view.health[a.id]?.kind !== 'ok' || skip.has(a.id) || !isSpent(r, now, view.weekLeave)) return []
+    const line = weekLeaveOf(view, a.id)
+    if (view.health[a.id]?.kind !== 'ok' || skip.has(a.id) || !isSpent(r, now, line)) return []
     const resets = [r?.fiveHour, r?.sevenDay]
       .map(w => Date.parse(w?.resetsAt ?? ''))
       .filter(t => Number.isFinite(t) && t > now)
       .sort((x, y) => x - y)
-    const free = resets.find(t => !isSpent(r, t, view.weekLeave))
+    const free = resets.find(t => !isSpent(r, t, line))
     return free === undefined ? [] : [free]
   })
   return times.length === 0 ? undefined : Math.min(...times)
@@ -1215,8 +1256,9 @@ export function restartSteps(view: View): string {
 export function stuckText(view: View, now: number): string | undefined {
   const r = view.readings[view.activeId]
   // Stuck on the Fable week only once a turn died on it, as the rotation leaves for it only then.
-  const need: Need | undefined = !isSpent(r, now, view.weekLeave) && view.isFableStopped === true && isFableSpent(r, now) ? 'fable' : undefined
-  const isStuck = isSpent(r, now, view.weekLeave) || need === 'fable'
+  const line = weekLeaveOf(view, view.activeId)
+  const need: Need | undefined = !isSpent(r, now, line) && view.isFableStopped === true && isFableSpent(r, now) ? 'fable' : undefined
+  const isStuck = isSpent(r, now, line) || need === 'fable'
   if (!view.isSwitchBlocked || !isStuck || pickTarget(view, now, need) === undefined) return undefined
   const login = isOnNormalLogin(view) ? '/login with your personal (Pro or Max) account. ' : ''
   const active = view.accounts.find(a => a.id === view.activeId)
@@ -1415,10 +1457,13 @@ export const isSeat = (a: Pick<Account, 'plan'>): boolean => a.plan === 'team' |
  * 2 a seat. The pick reads no plan itself: a plan never read ranks after every known personal login.
  */
 const planRank = (a: Pick<Account, 'plan'>): number => (a.plan === undefined ? 1 : isSeat(a) ? 2 : 0)
-/** `logins` split by planRank, best first, each group in list order. */
-const byPlanRank = (logins: readonly Account[]): [Account[], Account[], Account[]] => {
-  const ranked = (rank: number) => logins.filter(a => planRank(a) === rank)
-  return [ranked(0), ranked(1), ranked(2)]
+/**
+ * `logins` split by planRank, best first, each group in list order, with the reserved login a group of its own between a
+ * plan never read and a seat: personal, plan never read, reserved, seat.
+ */
+const byPlanRank = (logins: readonly Account[], reserved?: Account): [Account[], Account[], Account[], Account[]] => {
+  const ranked = (rank: number) => logins.filter(a => a.id !== reserved?.id && planRank(a) === rank)
+  return [ranked(0), ranked(1), logins.filter(a => a.id === reserved?.id), ranked(2)]
 }
 
 /**
@@ -1695,6 +1740,7 @@ export function rowOf(view: View, a: Account, now: number, timeZone?: string): R
     ...(company === undefined ? [] : [{ text: ` · ${company}`, shrink: 'company' as const }]),
     ...(plan === undefined ? [] : [{ text: ` · ${plan}`, shrink: 'plan' as const }]),
     ...(view.chromeAccountId === a.id ? [{ text: ' · Chrome' }] : []),
+    ...(reservedAccount(view)?.id === a.id ? [{ text: ' · Reserved' }] : []),
     ...(state.length === 0 ? [] : [{ text: '  ' }, ...state]),
   ]
   const isFailed = state[0]?.tone === 'warning' && view.health[a.id]?.kind !== 'login-needed'
@@ -1980,6 +2026,7 @@ export function requestFrom(value: unknown, now: number): RotatorRequest | undef
   }
   if (kind === 'add') return typeof slot === 'string' && slot !== '' ? { kind, nonce, at, id, store, slot } : undefined
   if (kind === 'continue-text') return { kind, nonce, at, id, store, text: (value as Record<string, unknown>).text }
+  if (kind === 'reserve') return { kind, nonce, at, id, store, by: (value as Record<string, unknown>).by, keepPercent: (value as Record<string, unknown>).keepPercent }
   return kind === 'use' && typeof session === 'string' && session !== '' ? { kind, nonce, at, id, store, session } : undefined
 }
 

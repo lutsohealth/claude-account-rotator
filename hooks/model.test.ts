@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import type { BodyRead, Reading, RotateTo, View } from '../types'
+import type { Account, BodyRead, Reading, RotateTo, View } from '../types'
 import { weekLeaveFrom, launchOnFrom, pickLaunch, isSessionStop, isWeeklyStop } from './model'
 import { isSameWeek, stopResetAt, whoseReset, whoseWeek, wordingClass } from './model'
 import { companyOf, identityFromStatus, planName } from './model'
@@ -2751,4 +2751,127 @@ test('PROVENANCE: the stored row carries the week and the Fable week as numbers 
   })
   expect(windows(rowWith({}, undefined)), 'no Fable row, none stored').toEqual({ week: { pct: 31, source: 'read', readAt: READ_AT } })
   expect(windows(rowView({ readings: {} })), 'no reading, no window').toEqual({})
+})
+
+// puma-lfs7j: one login is kept in reserve (the stored `reserved`, named by email and orgId). The picks rank it after every other
+// personal login and after a login whose plan was never read, before a Team or Enterprise seat, and pick it only while its week
+// has more than keepPercent left. A session on it leaves at that line.
+const RESERVE_IDENTITY = 'andres@lutsohealth.com|org-ultra'
+const RESERVE_LOGINS: Record<string, Pick<Account, 'plan' | 'email' | 'orgId'>> = {
+  '3': { plan: 'max', email: 'andres@lutsohealth.com', orgId: 'org-ultra' },
+  '4': { plan: 'max', email: 'other@example.com', orgId: 'org-4' },
+  '6': { email: 'unread@example.com', orgId: 'org-6' },
+  '8': { plan: 'team', email: 'andres@lutsohealth.com', orgId: 'org-team' },
+}
+/** `usage` by login id as [5-hour %, week %], listed in that order; login 3 is the reserved one (login 8 is its email's Team seat) unless `reserved` says else. */
+function reserveView(usage: Record<string, [number, number]>, reserved: View['reserved'] | null = { by: RESERVE_IDENTITY, keepPercent: 10 }): View {
+  const v = view(usage)
+  v.accounts = Object.keys(usage).map(id => ({ id, slot: `/h/.claude/accounts/${id}`, ...RESERVE_LOGINS[id] }))
+  return reserved === null ? v : { ...v, reserved }
+}
+const LAUNCH_RULES: View['launchOn'][] = ['room', 'nonzero', 'reset']
+const ROTATIONS: RotateTo[] = ['room', 'reset', 'order', 'off']
+/** Every pick path's answer for `v`, by name: launch by each rule, the rotation by each rule, a stop's pick by each rule. */
+function everyPick(v: View): Record<string, string | undefined> {
+  const picks: Record<string, string | undefined> = {}
+  for (const launchOn of LAUNCH_RULES) picks[`launch ${launchOn}`] = pickLaunch({ ...v, launchOn }, NOW)?.id
+  for (const rotateTo of ROTATIONS) picks[`rotation ${rotateTo}`] = pickTarget({ ...v, rotateTo }, NOW)?.id
+  for (const rotateTo of ['room', 'reset', 'order'] as RotateTo[]) picks[`stop ${rotateTo}`] = pickAfterStop({ ...v, rotateTo }, v.readings, NOW, undefined, ['1'], new Set())?.account.id
+  return picks
+}
+const allPicks = (picks: Record<string, string | undefined>, id: string | undefined) => Object.fromEntries(Object.keys(picks).map(name => [name, id]))
+
+test('RESERVE (a): the reserved login with room is passed over for a personal login with room, by every launch rule, rotation and stop pick', () => {
+  const v = reserveView({ '3': [5, 5], '4': [30, 50] })
+  expect(everyPick(v)).toEqual(allPicks(everyPick(v), '4'))
+})
+
+test('RESERVE (a): a login whose plan was never read goes before the reserved login, which goes before a seat', () => {
+  const unreadFirst = reserveView({ '3': [5, 5], '6': [30, 50] })
+  expect(everyPick(unreadFirst)).toEqual(allPicks(everyPick(unreadFirst), '6'))
+  const reservedFirst = reserveView({ '8': [1, 1], '3': [30, 50] })
+  expect(everyPick(reservedFirst)).toEqual(allPicks(everyPick(reservedFirst), '3'))
+})
+
+test('RESERVE (c): at or under its line the reserved login is picked by no path, with nothing else left too', () => {
+  const wrong: string[] = []
+  for (const week of [90, 95, 99]) {
+    const alone = reserveView({ '3': [5, week], '4': [5, 100] })
+    const stale = { ...alone, readings: { ...alone.readings, '3': { ...alone.readings['3'], at: NOW - 2 * HOUR } as Reading } }
+    const unread = reserveView({ '3': [5, week], '4': [5, 100] })
+    delete unread.readings['3']
+    const marked = { ...alone, weekMarks: { '3': { pct: week, resetsAt: WEEK_END, at: NOW } } }
+    for (const [what, v] of [['a fresh read', alone], ['a stale read', stale], ['no read', unread], ['a week mark', marked]] as const) {
+      // A login with no read at all is unknown, as every pick counts it (all room); only a stop's blind tiers hold it back.
+      for (const [name, got] of Object.entries(everyPick(v))) if (got !== undefined && (what !== 'no read' || name.startsWith('stop'))) wrong.push(`${week}% used, ${what}, ${name}: wanted none, got ${got}`)
+    }
+    // The launch fallbacks: every login past the host's own line leaves `staying` empty; the reserved login is still not taken.
+    const past = { ...reserveView({ '3': [5, week], '4': [5, 99] }), weekLeave: 10 }
+    for (const launchOn of LAUNCH_RULES) if (pickLaunch({ ...past, launchOn }, NOW)?.id !== '4') wrong.push(`${week}% used, past the host line, launch ${launchOn}: wanted 4`)
+    // New on, naming it: it is not picked at its line either.
+    if (pickLaunch({ ...alone, launchOn: 'account:3' }, NOW) !== undefined) wrong.push(`${week}% used, account:3: wanted none`)
+  }
+  expect(wrong).toEqual([])
+})
+
+test('RESERVE (d): a session on the reserved login leaves it at its line, and on no other login at the same percent', () => {
+  const at = (week: number, activeId: string, reserved?: View['reserved'] | null) => shouldLeave({ ...reserveView({ '3': [5, week], '4': [5, week], '8': [5, week] }, reserved), activeId }, NOW)
+  expect([at(91, '3'), at(90, '3'), at(89, '3'), at(80, '3')]).toEqual([true, true, false, false])
+  expect([at(91, '4'), at(91, '8'), at(91, '3', null)]).toEqual([false, false, false])
+  expect(at(70, '3', { by: RESERVE_IDENTITY, keepPercent: 40 })).toBe(true)
+  const stuck = { ...reserveView({ '3': [5, 95], '4': [5, 5] }), activeId: '3', isSwitchBlocked: true }
+  expect(stuckText(stuck, NOW)).toContain('near its limit')
+})
+
+test('RESERVE (e): the reserve follows the login when its slot or id changes, and names no other login of its email', () => {
+  const moved = reserveView({ '5': [5, 5], '4': [30, 50] })
+  moved.accounts = moved.accounts.map(a => (a.id === '5' ? { ...a, ...RESERVE_LOGINS['3'] } : a))
+  expect(everyPick(moved)).toEqual(allPicks(everyPick(moved), '4'))
+  const reslotted = reserveView({ '3': [5, 5], '4': [30, 50] })
+  reslotted.accounts = reslotted.accounts.map(a => (a.id === '3' ? { ...a, slot: '/h/.claude/accounts/12' } : a))
+  expect(everyPick(reslotted)).toEqual(allPicks(everyPick(reslotted), '4'))
+  // The Team seat of the same email is another organization: it is no reserved login.
+  const seat = reserveView({ '8': [5, 95] })
+  expect(shouldLeave({ ...seat, activeId: '8' }, NOW)).toBe(false)
+})
+
+test('RESERVE (h): with the reserved login at its line and a Team seat with room, the Team seat is picked', () => {
+  const v = reserveView({ '3': [5, 92], '8': [30, 50] })
+  expect(everyPick(v)).toEqual(allPicks(everyPick(v), '8'))
+})
+
+test('RESERVE-FALLBACK: New on naming a login with no room, or none on the list, takes the next by the same rank, not by list order', () => {
+  // [usage, the list's order, New on, wanted]: the list puts a Team seat or the reserved login before a better login with
+  // room. The order is set apart, as an object lists whole-number keys in ascending order whatever the literal says.
+  const cases: Array<[Record<string, [number, number]>, string[], View['launchOn'], string]> = [
+    [{ '4': [100, 100], '8': [0, 0], '3': [0, 50] }, ['4', '8', '3'], 'account:4', '3'],
+    [{ '3': [0, 90], '8': [0, 0], '4': [0, 50] }, ['3', '8', '4'], 'account:3', '4'],
+    [{ '4': [100, 100], '8': [0, 0], '3': [0, 5], '6': [0, 50] }, ['4', '8', '3', '6'], 'account:4', '6'],
+    [{ '8': [0, 0], '3': [0, 5], '4': [0, 50] }, ['8', '3', '4'], 'account:9', '4'],
+  ]
+  const listed = (usage: Record<string, [number, number]>, order: string[]): View => {
+    const v = reserveView(usage)
+    return { ...v, accounts: order.map(id => v.accounts.find(a => a.id === id) as Account) }
+  }
+  const got = cases.map(([usage, order, launchOn]) => pickLaunch({ ...listed(usage, order), launchOn }, NOW)?.id)
+  expect(got).toEqual(cases.map(([, , , wanted]) => wanted))
+  // The login New on names is still taken while it has room, the reserved one above its line included.
+  expect(pickLaunch({ ...reserveView({ '8': [0, 0], '3': [0, 50], '4': [0, 10] }), launchOn: 'account:3' }, NOW)?.why).toBe('you picked it')
+})
+
+test('RESERVE (b) pin: a personal login goes before a Team seat with room, with a reserve set that names no login on the list', () => {
+  const v = reserveView({ '8': [1, 1], '4': [30, 50] }, { by: 'nobody@example.com|org-x', keepPercent: 10 })
+  expect(everyPick(v)).toEqual(allPicks(everyPick(v), '4'))
+})
+
+test('RESERVE (g) pin: the reserved login over its line, a Team seat with room and no other personal login: a stop and a rotation pick the reserved login', () => {
+  const v = reserveView({ '8': [1, 1], '3': [30, 50] })
+  const picks = everyPick(v)
+  expect([picks['stop room'], picks['stop reset'], picks['stop order'], ...ROTATIONS.map(r => picks[`rotation ${r}`])]).toEqual(Array(7).fill('3'))
+})
+
+test('RESERVE (f) pin: with no reserve set, the login that would be reserved is an ordinary personal login, picked first and left at 100%', () => {
+  const v = reserveView({ '3': [5, 95], '4': [30, 50] }, null)
+  expect(everyPick(v)).toEqual(allPicks(everyPick(v), '3'))
+  expect(shouldLeave({ ...v, activeId: '3' }, NOW)).toBe(false)
 })

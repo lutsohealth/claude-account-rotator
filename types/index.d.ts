@@ -82,6 +82,8 @@ export type RotatorRequest =
   | { kind: 'add'; nonce: string; at: number; id: string; store: string; slot: string }
   /** `text` as the file held it: the session judges it, so a malformed one is refused with an answer. Null clears. */
   | { kind: 'continue-text'; nonce: string; at: number; id: string; store: string; text: unknown }
+  /** `account reserve`: `by` and `keepPercent` as the file held them, which the session judges; a null `by` clears the reserve. */
+  | { kind: 'reserve'; nonce: string; at: number; id: string; store: string; by: unknown; keepPercent: unknown }
 
 /**
  * The rows every session's merge stores under `rows`, for the CLI: each login's lines as runs, its windows as numbers,
@@ -136,6 +138,13 @@ export type Account = {
   /** The seat of a Team or Enterprise login, `organization.seat_tier`: team_standard. */
   seatTier?: string
 }
+
+/**
+ * The one login kept in reserve, stored under `reserved`: `by` is its identity as a reading's `by` names it (`email|orgId`),
+ * never its slot or id, which move. The picks rank it after every other personal login and before the Team and Enterprise
+ * seats, and pick it only while its week has more than `keepPercent` left (0 to 99).
+ */
+export type Reserved = { by: string; keepPercent: number }
 
 /** A plan's name, where the mod knows it; a plan word it does not know is drawn as it is. */
 export type PlanTier = 'Ultra' | 'Max' | 'Pro' | 'Team' | 'Enterprise'
@@ -250,6 +259,8 @@ export type View = {
   fiveHourLimit: FiveHourLimit
   /** The percent of its week left at which the session leaves the login in use, 0 to 99, picked in the pane and kept across sessions. */
   weekLeave: number
+  /** The login kept in reserve, set by `account-rotator account reserve` and kept across sessions; absent where none is. */
+  reserved?: Reserved
   /** Which login new sessions start on, picked in the pane and kept across sessions. */
   launchOn: LaunchOn
   /** The line that asks Claude to carry on after a switch for the Fable week, kept across sessions; the mod's own where none is kept. */

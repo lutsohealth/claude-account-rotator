@@ -20,6 +20,9 @@ import {
   counted,
   fiveHourLimitFrom,
   weekLeaveFrom,
+  weekLeaveOf,
+  reservedAccount,
+  reservedFrom,
   launchOnFrom,
   pickLaunch,
   isSessionStop,
@@ -726,6 +729,7 @@ async function mergeStore($: Host): Promise<void> {
   const fiveHourLimit = fiveHourLimitFrom(await $.store.get('five-hour-limit'))
   const weekLeave = weekLeaveFrom(await $.store.get('week-leave'))
   const launchOn = launchOnFrom(await $.store.get('launch-on'))
+  const reserved = reservedFrom(await $.store.get('reserved'))
   const now = await $.clock.now()
   const fableContinueText = continueTextFrom(await $.store.get('fable-continue-text'))
   const chrome = await $.store.get('chrome-account')
@@ -760,7 +764,7 @@ async function mergeStore($: Host): Promise<void> {
       const h = signingIn === a.id ? own : (health[a.id] ?? own)
       if (h !== undefined) nextHealth[a.id] = h
     }
-    return { ...v, accounts, readings: nextReadings, marks: nextMarks, noFiveHour: nextNoFiveHour, weekMarks: nextWeekMarks, fableMarks: nextFableMarks, checkErrors, readAt, nextAt, health: nextHealth, footer, rotateTo, fiveHourLimit, weekLeave, launchOn, fableContinueText, chromeAccountId, chromeAccountIds, hasOlderWriter }
+    return { ...v, accounts, readings: nextReadings, marks: nextMarks, noFiveHour: nextNoFiveHour, weekMarks: nextWeekMarks, fableMarks: nextFableMarks, checkErrors, readAt, nextAt, health: nextHealth, footer, rotateTo, fiveHourLimit, weekLeave, reserved, launchOn, fableContinueText, chromeAccountId, chromeAccountIds, hasOlderWriter }
   })
   await saveRows($, now)
   // A refused store-id fails no caller of the merge: the next merge tries again.
@@ -926,12 +930,13 @@ async function takeRequest($: Host, resultPath: string, request: RotatorRequest,
  * What a request asks, done: `select` sets the login new sessions start on, as the panel's New on does. The result
  * names the pick that setting makes: a login with no room gives way to the next with room, or to Claude Code's login.
  * `use` moves this session. `rm` drops an account, as the panel's Remove does. `add` lists a folder signed in.
- * `continue-text` sets or clears the line a Fable switch sends.
+ * `continue-text` sets or clears the line a Fable switch sends. `reserve` sets or clears the login kept in reserve.
  */
 async function applyRequest($: Host, request: RotatorRequest): Promise<{ ok: boolean; message: string; pickId?: string; activeId?: string; accountId?: string }> {
   if (request.kind === 'rm') return removeAccount($, request.id, request)
   if (request.kind === 'add') return adoptSlot($, request.slot)
   if (request.kind === 'continue-text') return setContinueText($, request.text)
+  if (request.kind === 'reserve') return setReserved($, request.by, request.keepPercent)
   const target = (await getView($)).accounts.find(a => a.id === request.id)
   if (target === undefined) return { ok: false, message: `${labelOf([], request.id)} is not listed in this store` }
   if (request.kind === 'use') return useAccount($, target)
@@ -955,6 +960,28 @@ async function setContinueText($: Host, text: unknown): Promise<{ ok: boolean; m
   await $.store.set('fable-continue-text', line)
   await setView($, v => ({ ...v, fableContinueText: line }))
   return { ok: true, message: `after a Fable switch a session sends: ${line}` }
+}
+
+/**
+ * The login kept in reserve, by `by` (its email and orgId) and `keepPercent`, as `reservedFrom` takes them, or a null `by`
+ * to clear it. It must name a login this store lists. Every session reads the key at its next merge.
+ */
+async function setReserved($: Host, by: unknown, keepPercent: unknown): Promise<{ ok: boolean; message: string }> {
+  if (by === null) {
+    await $.store.delete('reserved')
+    await setView($, v => ({ ...v, reserved: undefined }))
+    await saveLaunchPick($)
+    return { ok: true, message: 'cleared: no login is kept in reserve' }
+  }
+  const reserved = reservedFrom({ by, keepPercent })
+  if (reserved === undefined) return { ok: false, message: 'the reserve is a login as email|orgId and a whole number of percent from 0 to 99' }
+  const { accounts } = await getView($)
+  const named = reservedAccount({ accounts, reserved })
+  if (named === undefined) return { ok: false, message: `no login on this store is ${reserved.by}` }
+  await $.store.set('reserved', reserved)
+  await setView($, v => ({ ...v, reserved }))
+  await saveLaunchPick($)
+  return { ok: true, message: `${labelOf(accounts, named.id)} is kept in reserve: picked after the other personal logins and before a Team or Enterprise seat, only while more than ${reserved.keepPercent}% of its week is left` }
 }
 
 /** Where new sessions start now, in a request's words. */
@@ -3433,7 +3460,7 @@ function shouldConnectAtOpen(view: View, now: number): boolean {
   return (
     health !== 'login-needed' &&
     health !== 'logging-in' &&
-    !isSpent(view.readings[target.id], now, view.weekLeave) &&
+    !isSpent(view.readings[target.id], now, weekLeaveOf(view, target.id)) &&
     (answered.length === 0 || answered.includes(target.id))
   )
 }

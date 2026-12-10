@@ -6,6 +6,7 @@
     account-rotator account use --account <id|email|system> [--agent claude] [--wait S] [--json] [--store PATH]
     account-rotator account rm --account <id|email> [--agent claude] [--wait S] [--json] [--store PATH]
     account-rotator account add [--folder PATH] [--agent claude] [--wait S] [--json] [--store PATH]
+    account-rotator account reserve (--account <id|email|system> --keep <percent> | --clear) [--agent claude] [--wait S] [--json] [--store PATH]
     account-rotator continue-text --set TEXT | --clear [--agent claude] [--wait S] [--json] [--store PATH]
 
 `list` prints each account's row as the switcher pane draws it, from the store's `rows2` key (the older `rows` where
@@ -19,6 +20,10 @@ mod on that store applies it and answers with a result file. `use` also names th
 its Bash children's environment.
 
 `add` signs a new folder in, in this terminal, then asks in the same way for a session to list it.
+
+`reserve` keeps one login in reserve, by its email and orgId, as a request in the same way: the picks take it after the
+other personal logins and before a Team or Enterprise seat, and only while more than --keep percent of its week is
+left. `list --json` marks that account with `reserved: {"keepPercent": N}`.
 
 `continue-text` sets the line a session sends after a Fable switch, as the person's own words, or clears it so the
 mod's own line goes: a request in the same way, which the session judges again.
@@ -63,6 +68,8 @@ SLOT_VAR = "CLAUDE_SECURESTORAGE_CONFIG_DIR"
 OLDER_NOTE = "an older version of the mod stored some rows as text, their times as of when it wrote them"
 # hooks/model.ts CONTINUE_TEXT_MAX: the longest line, once trimmed, a session sends after a Fable switch.
 CONTINUE_TEXT_MAX = 500
+# hooks/model.ts WEEK_LEAVE_MAX: the most percent of its week the reserved login may keep.
+RESERVE_KEEP_MAX = 99
 # What JavaScript's String.prototype.trim() takes off each end, no more: ECMAScript's WhiteSpace (tab, vertical tab, form
 # feed, U+FEFF and the Zs spaces) and LineTerminator. Python's `\s` takes U+001C to U+001F and U+0085 too.
 JS_SPACE = "\t\n\u000b\u000c\r    -     　﻿"
@@ -70,7 +77,8 @@ JS_TRIM = re.compile(f"^[{JS_SPACE}]+|[{JS_SPACE}]+$")
 EXITS = (
     "Exit 0 done, 1 no store or a damaged one or a folder or request it cannot write, 2 a usage error (an unknown flag or verb, --agent not claude, an --account"
     " that names no account or several, a --wait not above 0 and at most 300, use outside a session of the mod, rm of Claude Code's own login, add with no terminal,"
-    " a --folder that names no numbered folder under the accounts folder, a continue-text --set text empty or over 500 characters once trimmed), 3 no session took the request within --wait, or none"
+    " a --folder that names no numbered folder under the accounts folder, a continue-text --set text empty or over 500 characters once trimmed,"
+    " a reserve whose --keep is no whole number 0 to 99, whose account has no email or orgId, or that mixes --clear with --account or --keep), 3 no session took the request within --wait, or none"
     " has given the store a store-id yet, 4 a session refused it, 5 the sign-in did not finish, 130 stopped, the request withdrawn."
 )
 
@@ -257,6 +265,9 @@ def list_json(data: dict, store: str, now_ms: float, zone: tzinfo | None) -> dic
     accounts = []
     rows = rows_by_id(data)
     windows = windows_by_id(data)
+    reserve = reserve_of(data)
+    # The first account holding the reserved login's email and orgId, as the mod finds it: it follows the login across a slot or id change.
+    reserved_id = None if reserve is None else next((a["id"] for a in data["accounts"] if identity_of(a) == reserve["by"]), None)
     for a, lines, older, passed in listed(data, now_ms, zone):
         health = data.get(f"health:{a['id']}")
         has_row = bool(rows.get(a["id"]))
@@ -266,6 +277,7 @@ def list_json(data: dict, store: str, now_ms: float, zone: tzinfo | None) -> dic
             "tier": a.get("tier"), "slot": a.get("slot"), "system": a.get("slot") == "",
             "health": health.get("kind") if isinstance(health, dict) else None, "lines": lines if has_row else [], "hasRow": has_row, "olderLines": older,
             "resetPassed": passed, "week": window_json(shown.get("week"), now_ms), "fable": window_json(shown.get("fable"), now_ms),
+            **({"reserved": {"keepPercent": reserve["keepPercent"]}} if reserve is not None and a["id"] == reserved_id else {}),
         })
     pick = data.get("launch-slot")
     active = pick.get("id") if isinstance(pick, dict) and isinstance(pick.get("id"), str) else None
@@ -467,6 +479,62 @@ def continue_text(data: dict, store: str, text: str | None, wait_s: float, as_js
     return code
 
 
+def identity_of(account: dict) -> str | None:
+    """An account's `email|orgId`, as a reading's `by` names it (hooks/model.ts bodyIdentity): None where it lacks either."""
+    email, org = account.get("email"), account.get("orgId")
+    return f"{email}|{org}" if isinstance(email, str) and email and isinstance(org, str) and org and "|" not in email + org else None
+
+
+def reserve_of(data: dict) -> dict | None:
+    """The stored `reserved` where it has the shape the mod writes (hooks/model.ts reservedFrom): an `email|orgId` and a
+    whole percent 0 to 99; else None."""
+    stored = data.get("reserved")
+    by, keep = (stored.get("by"), stored.get("keepPercent")) if isinstance(stored, dict) else (None, None)
+    # As JavaScript's Number.isInteger: a whole number written 10.0 counts, a bool or a fraction does not.
+    is_keep = isinstance(keep, (int, float)) and not isinstance(keep, bool) and keep == keep // 1 and 0 <= keep <= RESERVE_KEEP_MAX
+    return {"by": by, "keepPercent": int(keep)} if isinstance(by, str) and re.fullmatch(r"[^|]+\|[^|]+", by) and is_keep else None
+
+
+def reserve_syntax(account: str | None, keep: str | None, clear: bool) -> None:
+    """Refuses the flags `reserve` cannot take, before the store is read, so a bad flag is exit 2 whatever the store."""
+    if clear and (account is not None or keep is not None):
+        raise UsageError("--clear takes no --account or --keep; or see --help")
+    if not clear and (account is None or keep is None):
+        raise UsageError("account reserve takes --account and --keep, or --clear; or see --help")
+    if keep is not None and not re.fullmatch(r"[0-9]{1,2}", keep):
+        raise UsageError(f"--keep {keep!r} is not a whole number from 0 to {RESERVE_KEEP_MAX}, the percent of its week the login keeps; or see --help")
+
+
+def reserve_request(data: dict, account: str | None, keep: str | None, clear: bool) -> tuple[str, dict]:
+    """The account id and the request fields `reserve` asks for: refused here, before any request, as the session would."""
+    if clear or account is None or keep is None:
+        return "", {"kind": "reserve", "by": None}
+    try:
+        found = resolve(data, account)
+    except UsageError as error:
+        raise UsageError(f"{error}; or see --help") from None
+    by = identity_of(next(a for a in data["accounts"] if a["id"] == found))
+    if by is None:
+        raise UsageError(f"{label_of(data['accounts'], found)} has no email or organization read yet, so the reserve cannot name it: run again once a check has read them; or see --help")
+    return found, {"kind": "reserve", "by": by, "keepPercent": int(keep)}
+
+
+def reserve(data: dict, store: str, account: str | None, keep: str | None, clear: bool, wait_s: float, as_json: bool) -> int:
+    """Asks the sessions on this store to keep one login in reserve, or with `clear` to keep none."""
+    try:
+        found, fields = reserve_request(data, account, keep, clear)
+    except UsageError as error:
+        print(f"account-rotator: {error}", file=sys.stderr)
+        return EXIT_USAGE
+    store_id = data.get("store-id")
+    if not isinstance(store_id, str):
+        return no_store_id(store)
+    code, result = session_answer(store, store_id, found, wait_s, fields, f"no session of the mod on {store} took")
+    if result is not None:
+        report(store, result, {"reserved": None if clear else {"account": found, "by": fields["by"], "keepPercent": fields["keepPercent"]}}, as_json)
+    return code
+
+
 def use(data: dict, store: str, given: str, wait_s: float, as_json: bool) -> int:
     """Asks the session running this to move to an account. A session answers while its Bash call runs, so a run of
     this in the Bash tool's foreground has its answer at once; any other way of running it, at that session's minute."""
@@ -606,8 +674,8 @@ def parsers() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]:
     line = continuing.add_mutually_exclusive_group(required=True)
     line.add_argument("--set", metavar="TEXT", help=f"the line, 1 to {CONTINUE_TEXT_MAX} characters once trimmed")
     line.add_argument("--clear", action="store_true", help="clear the line: a session sends the mod's own")
-    account = groups.add_parser("account", help="the Claude accounts the mod keeps", description="Verbs: account list, account select, account use, account rm, account add.", epilog=EXITS)
-    verbs = account.add_subparsers(dest="verb", metavar="list|select|use|rm|add")
+    account = groups.add_parser("account", help="the Claude accounts the mod keeps", description="Verbs: account list, account select, account use, account rm, account add, account reserve.", epilog=EXITS)
+    verbs = account.add_subparsers(dest="verb", metavar="list|select|use|rm|add|reserve")
     listing = verbs.add_parser(
         "list",
         help="print each account's row as the switcher pane draws it",
@@ -639,12 +707,21 @@ def parsers() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]:
         epilog=EXITS,
     )
     adding.add_argument("--folder", help="a numbered folder under ~/.claude/accounts that is signed in already: no sign-in runs, and no terminal is needed")
+    reserving = verbs.add_parser(
+        "reserve",
+        help="keep one login in reserve: picked after the other personal logins, before a Team or Enterprise seat, never at its line",
+        description=f"account reserve: keep one login in reserve, through a session of the mod on the store, which applies the request within a minute. It never writes the store. The picks (new sessions, a move at a usage-limit stop, the rotation) take the reserved login after every other personal login and before a Team or Enterprise seat, and only while more than --keep percent of its week is left; a session on it leaves at that line. It is stored as the login's email and orgId, so it follows the login when its id or slot changes, and a login with no email or orgId read yet cannot be reserved. --keep takes a whole number from 0 to {RESERVE_KEEP_MAX}. --clear keeps none. A version of the mod older than this one ignores it.",
+        epilog=EXITS,
+    )
+    reserving.add_argument("--account", help="the account to reserve: its id, its email (when one account has it), or system")
+    reserving.add_argument("--keep", help=f"the percent of its week the login keeps, a whole number from 0 to {RESERVE_KEEP_MAX}")
+    reserving.add_argument("--clear", action="store_true", help="keep no login in reserve")
     wait_help = "seconds to wait for a session to take the request, above 0 and at most 300 (default 90; a session looks once a minute)"
     for verb in (selecting, using, removing):
         verb.add_argument("--account", required=True, help="the account: its id, its email (when one account has it), or system, the account on Claude Code's own login")
-    for verb in (selecting, using, removing, adding, continuing):
+    for verb in (selecting, using, removing, adding, continuing, reserving):
         verb.add_argument("--wait", type=wait_seconds, default=90.0, help=wait_help)
-    for verb in (listing, selecting, using, removing, adding, continuing):
+    for verb in (listing, selecting, using, removing, adding, continuing, reserving):
         verb.add_argument("--agent", default="claude", help="the agent whose accounts these are: claude, the only one the mod keeps")
         verb.add_argument("--json", action="store_true", help="print Orca's JSON envelope instead of text")
         verb.add_argument("--store", help="the mod's store file (default: the newest " + STORE_GLOB + " holding accounts, under the Claude config folder)")
@@ -680,14 +757,22 @@ def main(argv: list[str] | None = None, *, now: float | None = None, zone: tzinf
             print(f"account-rotator: {error}", file=sys.stderr)
             return EXIT_USAGE
     try:
+        if args.verb == "reserve":
+            reserve_syntax(args.account, args.keep, args.clear)
+    except UsageError as error:
+        print(f"account-rotator: {error}", file=sys.stderr)
+        return EXIT_USAGE
+    try:
         store, data = read(args.store)
         check(data, store)
     except StoreError as error:
         print(f"account-rotator: {error}", file=sys.stderr)
         return EXIT_NO_STORE
     requesting = {"select": select, "use": use, "rm": remove}
-    if args.verb in ("add", "continue-text", *requesting):
+    if args.verb in ("add", "continue-text", "reserve", *requesting):
         try:
+            if args.verb == "reserve":
+                return reserve(data, store, args.account, args.keep, args.clear, args.wait, args.json)
             if args.verb == "add":
                 return add(data, store, folder, args.wait, args.json)
             if args.verb == "continue-text":

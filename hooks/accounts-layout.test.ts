@@ -516,3 +516,9 @@ test('a new sign-in never wears the last one\'s seat: withSignIn drops seatTier 
   expect(next).toEqual({ id: '3', slot: '/h/.claude/accounts/3', email: GMAIL, orgName: 'Lutso Health' })
   expect(withSignIn(held, { email: GMAIL, seatTier: 'team_premium' }).seatTier).toBe('team_premium')
 })
+
+test('the pane marks the reserved login by its email and org, and the Team seat of the same email is not marked', () => {
+  const view = viewOf([PERSONAL, LUTSO], { reserved: { by: `${GMAIL}|o-own`, keepPercent: 10 } })
+  const [one, two] = view.accounts.map(a => text(seatLine(view, a, WIDTH, 'UTC').parts))
+  expect([one?.includes(' · Reserved'), two?.includes(' · Reserved')]).toEqual([true, false])
+})
