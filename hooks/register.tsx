@@ -4282,7 +4282,9 @@ export const register: Register = on => {
     const epoch = failureEpoch
     // A subagent's stop switches nothing: the main loop's own stop, which follows it, does the work.
     if (e.agent_id !== undefined) {
-      void logStop($, `stop heard from agent ${e.agent_type ?? 'unknown'}: ${e.error}, no switch`)
+      // The agent's name is its author's free text, and an entry holds no email: only a plain identifier is written.
+      const type = e.agent_type ?? 'unknown'
+      void logStop($, `stop heard from ${/^[\w.-]+$/.test(type) ? `agent ${type}` : 'a custom agent'}: ${e.error}, no switch`)
       return next(e)
     }
     // A new stop of the main loop raises its own countdown: the Escape owed for the last one ends.

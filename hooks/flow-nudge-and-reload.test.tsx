@@ -912,7 +912,8 @@ test('Review R1 class: a failed stop-log write puts no email-shaped agent name i
   }
   await $.classic.StopFailure(EMAIL_NAMED)
   await clock.settle()
-  expect(debugLines(w, 'stop-log failed')).toEqual([`account-rotator: stop-log failed (${CUSTOM_AGENT_STOP}): Error: disk full`])
+  // The entry the line names, up to its error, whose text is the harness's own.
+  expect(debugLines(w, 'stop-log failed').map(line => line.slice(0, line.indexOf(')') + 1))).toEqual([`account-rotator: stop-log failed (${CUSTOM_AGENT_STOP})`])
 })
 
 test('row i: an open turn that never ends holds every Escape and the stop-log names the wait once', async ($, on) => {
