@@ -2,7 +2,7 @@
 """account-rotator-launch: print the Claude account slot a new Claude Code session should start on.
 
 The account-rotator mod picks it by the panel's "New on" setting, among the accounts with room on every
-limit, and stores it as `launch-slot`. This reads that pick, so a launcher can start a session there:
+limit, and stores it as `launch-slot2` (account_rotator_store.py LAUNCH_SLOT_KEY). This reads that pick, so a launcher can start a session there:
 
     CLAUDE_SECURESTORAGE_CONFIG_DIR="$(account-rotator-launch)" claude
 

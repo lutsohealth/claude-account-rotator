@@ -3,7 +3,7 @@ import { test } from './flow-harness'
 import type { Engine, MockClock } from 'claude-code/testing'
 import type { On, SessionRateLimit } from 'claude-code'
 import type { View } from '../types'
-import { NUDGE_LEAD_MS, NUDGE_TEXT, OWN_CONTINUE_MARGIN_MS, USAGE_CLAIM_WAIT_MS, USAGE_IDLE_MS, keychainItem } from './model'
+import { LAUNCH_SLOT_KEY, NUDGE_LEAD_MS, NUDGE_TEXT, OWN_CONTINUE_MARGIN_MS, USAGE_CLAIM_WAIT_MS, USAGE_IDLE_MS, keychainItem } from './model'
 import { FABLE_HIT_STOP, FILL_NO_CAUSE, HOME, HOUR, N1, NOW, OTHER_WEEK, PANE_PROPS, PICKED_TWO, PLAIN, PLAIN_STOPS, REQUESTS, SLOT2, SLOT3, STOP_RATE_LIMIT, THREE_LOGINS, TWO_LOGINS, blob, carryClearRefusal, carryEndedOf, carryOnAnswers, clearSession, clearable, countdownWorld, fresh, isEnded, isSwitchedToast, kept, loggedWorld, mountPane, owedWorld, ownMark, pastOwed, queuedWorld, ran, refresh, refuseCarryClear, refusedOwedWorld, reloadedWorld, resultOf, sent, settleReal, slots, spentTwo, start, stopHeard, stopLogOf, turnStops, untilTick, useRequest, watchedView, whats, world } from './flow-harness'
 import type { Around, World } from './flow-harness'
 
@@ -2614,7 +2614,7 @@ async function rejectedOnOne($: Engine, on: On, isTokenLive: boolean, twoUsed = 
 
 const healthOfStored = (store: Map<string, unknown>, id: string) => store.get(`health:${id}`) as { kind?: string; why?: string } | undefined
 
-const pickOf = (store: Map<string, unknown>) => (store.get('launch-slot') as { id?: string } | undefined)?.id
+const pickOf = (store: Map<string, unknown>) => (store.get(LAUNCH_SLOT_KEY) as { id?: string } | undefined)?.id
 
 /** Another session holds login 1's next usage read, so this session's checks read none of it. */
 const readHeldElsewhere = (store: Map<string, unknown>) => store.set('usage-due:1', { next: NOW + 6 * HOUR, fails: 0, at: NOW, v: 1 })
@@ -2743,7 +2743,7 @@ test('puma-9arph.48: an ok another session writes over the mark is marked again 
   const { store, clock } = await storedOnOne($, on, true)
   expect(healthOfStored(store, '1')?.why, 'premise: the check marks login 1').toBe('not signed in')
   store.set('health:1', { kind: 'ok' })
-  store.set('launch-slot', { id: '1', slot: '', why: 'you picked it', at: NOW })
+  store.set(LAUNCH_SLOT_KEY, { id: '1', slot: '', why: 'you picked it', at: NOW })
   await clock.advance(TEN_MINUTE_CHECK)
   expect([healthOfStored(store, '1')?.kind, healthOfStored(store, '1')?.why, pickOf(store)]).toEqual(['login-needed', 'not signed in', '2'])
 })

@@ -91,6 +91,7 @@ import {
   slotNumber,
   shouldLeave,
   ROWS_VERSION,
+  LAUNCH_SLOT_KEY,
   WRITER_VERSION,
   whoseWeek,
   whoseReset,
@@ -986,7 +987,7 @@ async function setReserved($: Host, by: unknown, keepPercent: unknown): Promise<
 
 /** Where new sessions start now, in a request's words. */
 async function pickAnswer($: Host): Promise<{ text: string; pickId?: string }> {
-  const pick = (await $.store.get('launch-slot')) as LaunchPick | undefined
+  const pick = (await $.store.get(LAUNCH_SLOT_KEY)) as LaunchPick | undefined
   if (pick === undefined) return { text: "no account has room, so new sessions start on Claude Code's login" }
   return { text: `new sessions start on ${labelOf((await getView($)).accounts, pick.id)} (${pick.why})`, pickId: pick.id }
 }
@@ -1122,14 +1123,14 @@ async function saveLaunchPick($: Host): Promise<void> {
   await mergeStore($)
   const now = await $.clock.now()
   const pick = pickLaunch(await getView($), now)
-  const held = await $.store.get('launch-slot')
+  const held = await $.store.get(LAUNCH_SLOT_KEY)
   const was = typeof held === 'object' && held !== null ? (held as LaunchPick) : undefined
   if (pick === undefined) {
-    if (was !== undefined) await $.store.delete('launch-slot')
+    if (was !== undefined) await $.store.delete(LAUNCH_SLOT_KEY)
     return
   }
   if (was?.id === pick.id && was.slot === pick.slot && was.why === pick.why) return
-  await $.store.set('launch-slot', { ...pick, at: now })
+  await $.store.set(LAUNCH_SLOT_KEY, { ...pick, at: now })
 }
 
 /** Names the account the Chrome extension is signed in to, for every session; none forgets it. */

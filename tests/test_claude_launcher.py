@@ -16,7 +16,7 @@ import time
 import unittest
 from pathlib import Path
 
-from test_account_rotator_cli import ROOT, STORE, run
+from test_account_rotator_cli import LAUNCH_SLOT_KEY, ROOT, STORE, run
 
 LAUNCHER = ROOT / "bin" / "account-rotator-claude"
 SLOT_VAR = "CLAUDE_SECURESTORAGE_CONFIG_DIR"
@@ -92,7 +92,7 @@ class LauncherCase(unittest.TestCase):
         if rows_age_minutes is not None:
             data["rows"] = {"at": time.time() * 1000 - rows_age_minutes * 60_000}
         if pick is not None:
-            data["launch-slot"] = {"slot": pick, "id": "5" if pick else "1", "at": time.time() * 1000}
+            data[LAUNCH_SLOT_KEY] = {"slot": pick, "id": "5" if pick else "1", "at": time.time() * 1000}
         (stores / STORE).write_text(raw if raw is not None else json.dumps(data), encoding="utf-8")
 
     def launch(self, *args: str, launcher: Path = LAUNCHER, path: str | None = None, **env: str) -> dict[str, str]:
