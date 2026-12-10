@@ -44,10 +44,15 @@ def label_of(accounts: list, account_id: object) -> str:
     return f"account {account_id}" if found is None else label(found, accounts)  # id fallback
 
 
+# hooks/model.ts LAUNCH_SLOT_KEY: a session older than 0.5.60 ranks no seat last and still writes `launch-slot`, so the
+# pick is read only under the key a newer session writes.
+LAUNCH_SLOT_KEY = "launch-slot2"
+
+
 def launch_pick(data: dict) -> dict | None:
-    """The stored `launch-slot` pick where it has the shape the mod writes (a slot string, "" for Claude Code's own
-    login, and an id string), else None: the one reading bin/account-rotator-launch and bin/account-rotator-claude share."""
-    pick = data.get("launch-slot")
+    """The stored pick under LAUNCH_SLOT_KEY where it has the shape the mod writes (a slot string, "" for Claude Code's own
+    login, and an id string), else None: the one reading every bin shares."""
+    pick = data.get(LAUNCH_SLOT_KEY)
     if isinstance(pick, dict) and isinstance(pick.get("slot"), str) and isinstance(pick.get("id"), str):
         return pick
     return None

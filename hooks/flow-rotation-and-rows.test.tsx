@@ -3,7 +3,7 @@ import { test } from './flow-harness'
 import type { Engine, MockClock } from 'claude-code/testing'
 import type { On, SessionRateLimit } from 'claude-code'
 import type { StoredRows, View } from '../types'
-import { DEFAULT_FOOTER, EMPTY_VIEW, NUDGE_LEAD_MS, USAGE_CLAIM_WAIT_MS, USAGE_IDLE_MS, fingerprint, keychainItem, laterMark, longBar, markFrom, roomColor, storedLineText } from './model'
+import { DEFAULT_FOOTER, EMPTY_VIEW, LAUNCH_SLOT_KEY, NUDGE_LEAD_MS, USAGE_CLAIM_WAIT_MS, USAGE_IDLE_MS, fingerprint, keychainItem, laterMark, longBar, markFrom, roomColor, storedLineText } from './model'
 import { PANE_COLUMNS } from './view'
 import { FABLE_HIT_STOP, FABLE_RESET, FABLE_STOP, FILE1, FILE2, GLYPHS, HOME, HOUR, LOGIN, N1, NOTE, NOW, OTHER_WEEK, PANE_PROPS, PLAIN_STOPS, REQUESTS, SETTLE_WAIT, SLOT2, SLOT3, THREE_LOGINS, TWO_LOGINS, USE_COMMAND, WEEK_RESET, bandText, bashCall, beat, blob, browse, callsWith, clearSession, clearable, endSession, fableRows, fresh, kept, limitsOf, lineOne, markOf, mountBand, mountPane, ownMark, painted, paneText, pastLastRead, pastNextRead, pressPane, ran, refresh, reloadThenClear, respond, resultOf, resumeAnswers, rmRequest, rowsOf, rowsText, rowsWorld, sent, slots, spentTwo, start, stopDuringSwitch, untilTick, useNow, useRequest, watchedView, world } from './flow-harness'
 import { drawnKeyed } from './flow-harness'
@@ -2451,13 +2451,28 @@ test('the login new sessions start on is stored for a launcher, by the New on se
   const store = new Map<string, unknown>(Object.entries(TWO_LOGINS))
   const clock = world(on, w, store)
   await start($, clock)
-  expect(store.get('launch-slot')).toMatchObject({ id: '2', slot: SLOT2, why: 'it has the most room' })
+  expect(store.get(LAUNCH_SLOT_KEY)).toMatchObject({ id: '2', slot: SLOT2, why: 'it has the most room' })
   const pane = await $.ui.mount({ plugin: 'account-rotator', surface: 'terminal', component: 'Pane', requestId: 'claude-accounts', props: PANE_PROPS })
   await pane.press({ key: 'launch-on-account:1' })
   await clock.settle()
   expect(store.get('launch-on')).toBe('account:1')
-  expect(store.get('launch-slot')).toMatchObject({ id: '2', why: 'one@example.com has no room, and it is the next with room' })
+  expect(store.get(LAUNCH_SLOT_KEY)).toMatchObject({ id: '2', why: 'one@example.com has no room, and it is the next with room' })
   await pane.unmount()
+})
+
+// puma-fuztu: a session older than 0.5.60 ranks no seat last and still writes `launch-slot`, so the pick a launcher reads
+// lives under a key only a newer session writes, and the old key is left to the old sessions.
+test('the launch pick is stored under its own key, and an old session pick under the old key is left as it is', async ($, on) => {
+  const w = fresh()
+  w.keychain['Claude Code-credentials'] = blob('tok-1')
+  w.keychain[await keychainItem(SLOT2)] = blob('tok-2')
+  w.usage['tok-1'] = [null, 100]
+  w.usage['tok-2'] = [null, 30]
+  const old = { id: '8', slot: '/h/.claude/accounts/8', why: 'its window resets soonest', at: 1 }
+  const store = new Map<string, unknown>(Object.entries({ ...TWO_LOGINS, 'launch-slot': old }))
+  const clock = world(on, w, store)
+  await start($, clock)
+  expect([store.get(LAUNCH_SLOT_KEY), store.get('launch-slot')]).toMatchObject([{ id: '2', slot: SLOT2, why: 'it has the most room' }, old])
 })
 
 // Review R1 of 181dc8e, removed_pick: a launcher must never start a session on an account just removed.
@@ -2470,14 +2485,14 @@ test('removing the account the launcher would start on picks another at once', a
   const store = new Map<string, unknown>(Object.entries({ ...TWO_LOGINS, 'rotate-to': 'off', 'launch-on': 'account:2' }))
   const clock = world(on, w, store)
   await start($, clock)
-  expect(store.get('launch-slot')).toMatchObject({ id: '2' })
+  expect(store.get(LAUNCH_SLOT_KEY)).toMatchObject({ id: '2' })
   const pane = await $.ui.mount({ plugin: 'account-rotator', surface: 'terminal', component: 'Pane', requestId: 'claude-accounts', props: PANE_PROPS })
   await pane.press({ key: 'ask-remove-2' })
   await clock.settle()
   await pane.redraw()
   await pane.press({ key: 'remove-2' })
   await clock.settle()
-  expect(store.get('launch-slot')).toMatchObject({ id: '1' })
+  expect(store.get(LAUNCH_SLOT_KEY)).toMatchObject({ id: '1' })
   await pane.unmount()
 })
 
@@ -2529,14 +2544,14 @@ test('the launch pick follows the New on setting another session stored since th
   const store = new Map<string, unknown>(Object.entries({ ...TWO_LOGINS, 'rotate-to': 'off' }))
   const clock = world(on, w, store)
   await start($, clock)
-  expect(store.get('launch-slot')).toMatchObject({ id: '2', why: 'it has the most room' })
+  expect(store.get(LAUNCH_SLOT_KEY)).toMatchObject({ id: '2', why: 'it has the most room' })
   const pane = await $.ui.mount({ plugin: 'account-rotator', surface: 'terminal', component: 'Pane', requestId: 'claude-accounts', props: PANE_PROPS })
   // The other session stores only the setting; this session's next pick must be made, and written, from it.
   store.set('launch-on', 'account:1')
   // Any press that runs the rotation stores the pick again, before the minute's merge.
   await pane.press({ key: 'week-leave-up' })
   await clock.settle()
-  expect(store.get('launch-slot')).toMatchObject({ id: '1', why: 'you picked it' })
+  expect(store.get(LAUNCH_SLOT_KEY)).toMatchObject({ id: '1', why: 'you picked it' })
   await pane.unmount()
 })
 
@@ -4199,7 +4214,7 @@ test('a week mark spends a login whose stored reading has no owner: the pane sho
   }))
   const clock = world(on, w, store)
   await start($, clock)
-  expect((store.get('launch-slot') as { id?: string } | undefined)?.id).not.toBe('1')
+  expect((store.get(LAUNCH_SLOT_KEY) as { id?: string } | undefined)?.id).not.toBe('1')
   const pane = await $.ui.mount({ plugin: 'account-rotator', surface: 'terminal', component: 'Pane', requestId: 'claude-accounts', props: PANE_PROPS })
   expect(await pane.find({ text: /^▰+ 100%$/ })).toBeDefined()
   await pane.unmount()
@@ -4240,7 +4255,7 @@ test('a stored reading no login can be shown to own is dropped, and a login whos
   }))
   const clock = world(on, w, store)
   await start($, clock)
-  expect((store.get('launch-slot') as { id?: string } | undefined)?.id).toBe('2')
+  expect((store.get(LAUNCH_SLOT_KEY) as { id?: string } | undefined)?.id).toBe('2')
   const pane = await $.ui.mount({ plugin: 'account-rotator', surface: 'terminal', component: 'Pane', requestId: 'claude-accounts', props: PANE_PROPS })
   expect(await pane.find({ text: /^▰▱{9} +11%$/ })).toBeUndefined()
   await pane.unmount()

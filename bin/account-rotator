@@ -47,7 +47,7 @@ from datetime import tzinfo
 # The store module stands beside this file. Run as a script, Python puts the file's own folder first on sys.path,
 # links resolved; this line is for a loader that does not, such as the tests' in-process import.
 sys.path.insert(0, os.path.dirname(__file__))
-from account_rotator_store import STORE_GLOB, StoreError, clock_text, is_instant, label_of, read, requests_folder, same_pick_since  # noqa: E402
+from account_rotator_store import LAUNCH_SLOT_KEY, STORE_GLOB, StoreError, clock_text, is_instant, label_of, launch_pick, read, requests_folder, same_pick_since  # noqa: E402
 
 EXIT_NO_STORE = 1
 EXIT_USAGE = 2
@@ -149,9 +149,9 @@ def check(data: dict, path: str) -> None:
                 raise damaged(f"row {row['id']} holds a line of no known shape")
             if "windows" in row and not are_windows(row["windows"]):
                 raise damaged(f"row {row['id']} holds windows of no known shape")
-    pick = data.get("launch-slot")
+    pick = data.get(LAUNCH_SLOT_KEY)
     if pick is not None and (not isinstance(pick, dict) or ("at" in pick and not is_instant(pick["at"]))):
-        raise damaged("launch-slot is no pick")
+        raise damaged(f"{LAUNCH_SLOT_KEY} is no pick")
 
 
 def reset_text(at_ms: float, now_ms: float) -> str:
@@ -206,7 +206,7 @@ def footer(data: dict, now_ms: float, zone: tzinfo | None, older: bool, passed: 
     stored = stored_rows(data)
     at = stored.get("at") if isinstance(stored, dict) else None
     written = f"rows written {clock_text(at, zone)} ({minutes_ago(at, now_ms)})" if is_instant(at) else "no session has stored rows yet"
-    pick = data.get("launch-slot")
+    pick = launch_pick(data)
     accounts = data.get("accounts") if isinstance(data.get("accounts"), list) else []
     if isinstance(pick, dict) and isinstance(pick.get("id"), str):
         since = same_pick_since(pick.get("at"), zone)
@@ -279,7 +279,7 @@ def list_json(data: dict, store: str, now_ms: float, zone: tzinfo | None) -> dic
             "resetPassed": passed, "week": window_json(shown.get("week"), now_ms), "fable": window_json(shown.get("fable"), now_ms),
             **({"reserved": {"keepPercent": reserve["keepPercent"]}} if reserve is not None and a["id"] == reserved_id else {}),
         })
-    pick = data.get("launch-slot")
+    pick = launch_pick(data)
     active = pick.get("id") if isinstance(pick, dict) and isinstance(pick.get("id"), str) else None
     stored = stored_rows(data)
     return {

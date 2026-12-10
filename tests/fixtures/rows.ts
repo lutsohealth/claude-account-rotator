@@ -25,7 +25,7 @@ export default {
     "health:1": { "kind": "ok" },
     "health:2": { "kind": "ok" },
     "launch-on": "room",
-    "launch-slot": { "id": "1", "slot": "", "why": "the most room", "at": 1794155700000 },
+    "launch-slot2": { "id": "1", "slot": "", "why": "the most room", "at": 1794155700000 },
     "rows": {
       "v": 1,
       "at": 1794156000000,

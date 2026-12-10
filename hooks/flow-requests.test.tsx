@@ -3,7 +3,7 @@ import { test } from './flow-harness'
 import type { Engine, MockClock } from 'claude-code/testing'
 import type { On, ToolCallArgs } from 'claude-code'
 import type { StoredRows, View } from '../types'
-import { REQUEST_POLL_MS, REQUEST_TTL_MS, USAGE_CLAIM_WAIT_MS, fingerprint, keychainItem, longBar } from './model'
+import { LAUNCH_SLOT_KEY, REQUEST_POLL_MS, REQUEST_TTL_MS, USAGE_CLAIM_WAIT_MS, fingerprint, keychainItem, longBar } from './model'
 import { BLOCKED_ON_LOGIN, DAY, FABLE_RESET, FABLE_STOP, FILE1, FILE2, FILL_NO_CAUSE, HOME, HOUR, LOGIN, N1, NOW, OTHER_WEEK, PANE_PROPS, PICKED_TWO, PLAIN, REQUESTS, SEEN, SLOT2, SLOT3, STOP_RATE_LIMIT, THREE_LOGINS, TWO_LOGINS, USE_COMMAND, WEEK_RESET, bandText, bashCall, beat, blob, callsWith, carryOnAnswers, countdownWorld, debugLines, endSession, fableRows, fresh, isEnded, isOwedCarryOnLine, kept, limitsOf, lineOne, loggedWorld, markOf, markStands, mountBand, mountPane, owedWorld, ownMark, pastLastRead, pressPane, ran, refresh, reloadThenClear, reloadedWorld, respond, resultOf, resumeAnswers, rmRequest, rowsWorld, selectWorld, sent, settleReal, slots, start, stopHeard, stopLogOf, untilTick, useNow, useRequest, watchedView, whats, world } from './flow-harness'
 import type { World } from './flow-harness'
 
@@ -73,7 +73,7 @@ async function reserveAnswer($: Engine, on: On, fields: Record<string, unknown>,
   let launch: string | undefined
   w.files = new Proxy(w.files, {
     set: (files, key, text) => {
-      if (String(key).endsWith('.result.json')) launch = (store.get('launch-slot') as { id?: string } | undefined)?.id
+      if (String(key).endsWith('.result.json')) launch = (store.get(LAUNCH_SLOT_KEY) as { id?: string } | undefined)?.id
       files[key as string] = text as string | null
       return true
     },
@@ -208,7 +208,7 @@ test('a select request for this store is applied at the minute: launch-on, launc
   const { w, store, clock } = await selectWorld($, on)
   w.files[`${REQUESTS}/${N1}.json`] = selectRequest(N1, '2', store.get('store-id'), clock.now())
   await clock.advance(60_000)
-  expect([store.get('launch-on'), (store.get('launch-slot') as { id?: string } | undefined)?.id]).toEqual(['account:2', '2'])
+  expect([store.get('launch-on'), (store.get(LAUNCH_SLOT_KEY) as { id?: string } | undefined)?.id]).toEqual(['account:2', '2'])
   expect(resultOf(w, N1)).toMatchObject({ nonce: N1, ok: true })
 })
 
@@ -217,7 +217,7 @@ test('a select of a login with no room is applied, and its result names the logi
   const { w, store, clock } = await selectWorld($, on, [50, 100])
   w.files[`${REQUESTS}/${N1}.json`] = selectRequest(N1, '2', store.get('store-id'), clock.now())
   await clock.advance(60_000)
-  expect([store.get('launch-on'), (store.get('launch-slot') as { id?: string } | undefined)?.id]).toEqual(['account:2', '1'])
+  expect([store.get('launch-on'), (store.get(LAUNCH_SLOT_KEY) as { id?: string } | undefined)?.id]).toEqual(['account:2', '1'])
   expect(resultOf(w, N1)).toMatchObject({ ok: true, pickId: '1' })
   expect(resultOf(w, N1)?.message).toMatch(/new sessions start on one@example.com \(two@example.com has no room/)
 })
@@ -248,7 +248,7 @@ test('a request file that does not parse is refused, one no read can reach is pa
 test('a select while no login has room says new sessions start on Claude Code\'s login, and names no pick', async ($, on) => {
   const { w, store, clock } = await selectWorld($, on, [50, 100], [50, 100])
   // The seed: no login has room, so no pick stands.
-  expect(store.get('launch-slot')).toBeUndefined()
+  expect(store.get(LAUNCH_SLOT_KEY)).toBeUndefined()
   w.files[`${REQUESTS}/${N1}.json`] = selectRequest(N1, '2', store.get('store-id'), clock.now())
   await clock.advance(60_000)
   expect(resultOf(w, N1)).toMatchObject({ ok: true, message: "no account has room, so new sessions start on Claude Code's login" })
@@ -300,7 +300,7 @@ async function gatedWorld($: Engine, on: On): Promise<{ w: World; store: Map<str
   })
   class GatedStore extends Map<string, unknown> {
     get(key: string): unknown {
-      if (gate.failing === 'the launch-slot read' && key === 'launch-slot') throw new Error('store refused')
+      if (gate.failing === 'the launch-slot read' && key === LAUNCH_SLOT_KEY) throw new Error('store refused')
       if (gate.failing === 'the store-id read' && key === 'store-id') throw new Error('store refused')
       return super.get(key)
     }
@@ -982,7 +982,7 @@ test('an rm during a Bash call that names the CLI signs the slot out, drops the 
   const { w, store, clock } = await selectWorld($, on)
   store.set('launch-on', 'account:2')
   await untilTick(clock)
-  expect((store.get('launch-slot') as { id?: string } | undefined)?.id, 'the fixture does not pick login 2').toBe('2')
+  expect((store.get(LAUNCH_SLOT_KEY) as { id?: string } | undefined)?.id, 'the fixture does not pick login 2').toBe('2')
   for (const key of ACCOUNT_KEYS) store.set(`${key}:2`, { seeded: true })
   const call = bashCall($, w, 'account-rotator account rm --account 2')
   w.files[`${REQUESTS}/${N1}.json`] = rmRequest(N1, '2', store.get('store-id'), clock.now())
@@ -992,7 +992,7 @@ test('an rm during a Bash call that names the CLI signs the slot out, drops the 
   expect((store.get('accounts') as { id: string }[]).map(a => a.id)).toEqual(['1'])
   const left = ACCOUNT_KEYS.filter(key => store.has(`${key}:2`))
   expect(left, `keys left behind: ${left.join(', ')}`).toEqual([])
-  expect((store.get('launch-slot') as { id?: string } | undefined)?.id).toBe('1')
+  expect((store.get(LAUNCH_SLOT_KEY) as { id?: string } | undefined)?.id).toBe('1')
   expect(resultOf(w, N1)).toMatchObject({ nonce: N1, ok: true, pickId: '1' })
   expect(resultOf(w, N1)?.message).toMatch(/two@example.com is removed; new sessions start on one@example.com/)
 })
@@ -1267,7 +1267,7 @@ test('an add of a folder an account already lists says which, and changes nothin
   w.statusAsked = []
   w.files[`${REQUESTS}/${N1}.json`] = addRequest(N1, SLOT2, store.get('store-id'), clock.now())
   await untilTick(clock)
-  expect(resultOf(w, N1)).toMatchObject({ ok: true, accountId: '2', message: 'already two@example.com', pickId: (store.get('launch-slot') as { id: string }).id })
+  expect(resultOf(w, N1)).toMatchObject({ ok: true, accountId: '2', message: 'already two@example.com', pickId: (store.get(LAUNCH_SLOT_KEY) as { id: string }).id })
   expect(JSON.stringify(store.get('accounts'))).toBe(before)
 })
 
@@ -1475,7 +1475,7 @@ test('a waiting rm of a slot an add listed with another login signs nothing out,
   expect([w.logouts ?? [], resultOf(w, N2)?.ok]).toEqual([[], false])
 })
 
-// Two sessions on one store, per key the add reads or writes: `accounts`, `health:<id>`, `launch-slot`, `rows`, `store-id`.
+// Two sessions on one store, per key the add reads or writes: `accounts`, `health:<id>`, `launch-slot2`, `rows`, `store-id`.
 test('two sessions on one store, accounts: a session that lists the folder while this one reads who signed in leaves one row', async ($, on) => {
   const { w, store, clock } = await selectWorld($, on)
   await signInFolder(w, SLOT7, 'seven@example.com')
@@ -1543,7 +1543,7 @@ test('two sessions on one store, launch-slot: the pick counts the setting anothe
   w.files[`${REQUESTS}/${N1}.json`] = addRequest(N1, SLOT7, store.get('store-id'), clock.now())
   await untilTick(clock)
   w.onStatus = undefined
-  expect((store.get('launch-slot') as { id?: string } | undefined)?.id).toBe('2')
+  expect((store.get(LAUNCH_SLOT_KEY) as { id?: string } | undefined)?.id).toBe('2')
   expect(resultOf(w, N1)).toMatchObject({ ok: true, pickId: '2' })
 })
 

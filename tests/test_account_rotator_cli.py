@@ -36,6 +36,17 @@ STORE = "account-rotator_claude-account-rotator-6a98198262ca.json"
 FIXTURE_PREFIX = "export default "
 
 
+def load_store_module() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("account_rotator_store_for_tests", ROOT / "bin" / "account_rotator_store.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+#: The key the mod writes its launch pick under, as both bins read it.
+LAUNCH_SLOT_KEY = load_store_module().LAUNCH_SLOT_KEY
+
+
 def default_sigint() -> None:
     """SIGINT as a command typed at a prompt has it. A gate started with `&` in a non-interactive shell runs with SIGINT
     ignored, and Python then installs no KeyboardInterrupt handler, in the test process and in each child it starts."""
@@ -264,9 +275,9 @@ class StorePick(StoreCase):
     def setUp(self) -> None:
         super().setUp()
         store = json.loads(json.dumps(self.fixture["store"]))
-        store["launch-slot"] = {"id": "1", "slot": "/the/installed/store", "why": "the most room", "at": self.fixture["now"]}
+        store[LAUNCH_SLOT_KEY] = {"id": "1", "slot": "/the/installed/store", "why": "the most room", "at": self.fixture["now"]}
         self.store = self.write(STORE, store, mtime=1_000_000)
-        inline = {**store, "launch-slot": {"id": "9", "slot": "/a/plugin-dir/store", "why": "x", "at": 0}}
+        inline = {**store, LAUNCH_SLOT_KEY: {"id": "9", "slot": "/a/plugin-dir/store", "why": "x", "at": 0}}
         self.write("account-rotator_inline-a7581201d848.json", inline, mtime=3_000_000)
 
     def picks(self) -> dict[str, str]:
@@ -289,7 +300,7 @@ class StorePick(StoreCase):
 
     def test_a_pick_with_no_stored_time_says_no_since_on_either_start_line(self) -> None:
         store = json.loads(self.store.read_text(encoding="utf-8"))
-        store["launch-slot"] = {"id": "1", "slot": "/the/installed/store", "why": "the most room"}
+        store[LAUNCH_SLOT_KEY] = {"id": "1", "slot": "/the/installed/store", "why": "the most room"}
         self.write(STORE, store, mtime=1_000_000)
         launch = run(LAUNCH, env=self.env())
         listed = run(CLI, "account", "list", env=self.env())
@@ -326,11 +337,42 @@ class StorePick(StoreCase):
         self.assertEqual(done.stdout.strip(), "/a/plugin-dir/store")
 
 
+class LaunchPickKey(StoreCase):
+    """puma-fuztu: a session older than 0.5.60 ranks no seat last and still writes `launch-slot`, so both bins read the
+    pick only under the key the mod writes now, and an old session's pick is no pick."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.data = {k: v for k, v in json.loads(json.dumps(self.fixture["store"])).items() if not k.startswith("launch-slot")}
+
+    def bins(self, data: dict) -> tuple[subprocess.CompletedProcess[str], object]:
+        self.write(STORE, data, mtime=1_000_000)
+        listed = run(CLI, "account", "list", "--json", env=self.env())
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        return run(LAUNCH, env=self.env()), json.loads(listed.stdout)["result"]["launchPick"]
+
+    def test_a_pick_under_the_old_key_alone_is_no_pick(self) -> None:
+        old = {"id": "8", "slot": "/an/old/sessions/seat", "why": "its window resets soonest", "at": self.fixture["now"]}
+        launch, listed = self.bins({**self.data, "launch-slot": old})
+        self.assertEqual((launch.returncode, launch.stdout, listed), (1, "", None), launch.stderr)
+        self.assertIn("no pick stored", launch.stderr)
+
+    def test_a_pick_under_the_new_key_is_the_pick(self) -> None:
+        new = {"id": "1", "slot": "/the/new/pick", "why": "the most room", "at": self.fixture["now"]}
+        old = {"id": "8", "slot": "/an/old/sessions/seat", "why": "its window resets soonest", "at": self.fixture["now"]}
+        launch, listed = self.bins({**self.data, LAUNCH_SLOT_KEY: new, "launch-slot": old})
+        self.assertEqual((launch.returncode, launch.stdout.strip(), listed), (0, "/the/new/pick", new), launch.stderr)
+
+    def test_the_mod_and_both_bins_name_one_key_and_not_the_old_one(self) -> None:
+        found = re.search(r"export const LAUNCH_SLOT_KEY = '([^']+)'", (ROOT / "hooks" / "model.ts").read_text(encoding="utf-8"))
+        self.assertEqual((found and found.group(1), LAUNCH_SLOT_KEY == "launch-slot"), (LAUNCH_SLOT_KEY, False))
+
+
 BINS = {"account-rotator": ["account", "list"], "account-rotator-launch": []}
 ACCOUNT = {"id": "1", "slot": "", "email": "a@example.com"}
 HOUR_MS = 3_600_000
 MALFORMED = {
-    "no accounts list": json.dumps({"rows": {"rows": []}, "launch-slot": {"id": "1", "slot": "/slot", "why": "x", "at": 1}}),
+    "no accounts list": json.dumps({"rows": {"rows": []}, LAUNCH_SLOT_KEY: {"id": "1", "slot": "/slot", "why": "x", "at": 1}}),
     "accounts null": '{"accounts": null}',
     "accounts a number": '{"accounts": 5}',
     "an account not an object": json.dumps({"accounts": [5]}),
@@ -340,7 +382,7 @@ MALFORMED = {
     "a clock run out of range": json.dumps({"accounts": [ACCOUNT], "rows": {"v": 1, "at": 0, "rows": [{"id": "1", "lines": [[{"clock": 1e20}]]}]}}),
     "rows.at out of range": json.dumps({"accounts": [ACCOUNT], "rows": {"v": 1, "at": 1e20, "rows": []}}),
     "an until run of 1e400": '{"accounts": [{"id": "1", "slot": ""}], "rows": {"v": 1, "at": 0, "rows": [{"id": "1", "lines": [[{"until": 1e400}]]}]}}',
-    "launch-slot.at of 1e400": '{"accounts": [], "launch-slot": {"id": "1", "slot": "", "at": 1e400}}',
+    f"{LAUNCH_SLOT_KEY}.at of 1e400": '{"accounts": [], "%s": {"id": "1", "slot": "", "at": 1e400}}' % LAUNCH_SLOT_KEY,
 }
 TORN = {"empty, truncated before the write": "", "cut mid-object": '{"accounts": [{"id": "1", "slot": ""'}
 

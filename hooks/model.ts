@@ -851,6 +851,13 @@ export const WRITER_VERSION = 1
 export const ROWS_VERSION = 2
 
 /**
+ * The store key of the login new sessions start on (`saveLaunchPick`), which bin/account-rotator-launch reads. A session
+ * older than 0.5.60 ranks no seat last and still writes `launch-slot`, so the pick lives under a key only a newer session
+ * writes, and nothing reads the old one.
+ */
+export const LAUNCH_SLOT_KEY = 'launch-slot2'
+
+/**
  * Two week resets name one account's week: within an hour of each other, or a whole number of weeks apart (a
  * reading from before a reset against one after it). Each account's week resets at a time of its own.
  */
