@@ -2,6 +2,11 @@
 
 What each version of the account rotator changed. To get each one, turn on auto-update or update by hand: the README's [Install](README.md#install) says how.
 
+## 0.5.63-lutso.1 - 2026-12-10
+
+- **New sessions no longer start on a seat an older session picked**: the account new sessions start on is now kept under a key only this version and later write. A session still running a version before 0.5.60 picked a Team or Enterprise seat there, and every launcher read it. Until a session on this version has run, a launcher finds no pick and starts on Claude Code's own login (#199).
+- **A session whose session mark was refused says what it could not log**: its debug log gets one line for each stop-log entry it lost, in place of nothing. A subagent's name enters the stop-log only as a plain identifier, else as `a custom agent` (#200).
+
 ## 0.5.62-lutso.1 - 2026-12-10
 
 - **One account can be kept in reserve**: `account-rotator account reserve --account <id> --keep <percent>` keeps it for something else, such as a scheduled routine. New sessions, usage-limit stops and the rotation take it after every other personal account and before a Team or Enterprise seat, and only while more than that percent of its week is left; a session on it leaves at that line. It is kept by its email and organization, so it follows the account when its slot changes. `--clear` keeps none; `account list --json` and the panel mark it **Reserved** (#197).
