@@ -824,12 +824,13 @@ function logStop($: Host, what: string): Promise<void> {
   stopLogChain = stopLogChain.then(async () => {
     try {
       const mark = (await getView($)).sessionMark ?? kept.mark
-      if (mark === undefined) return
+      // A refused mark (setSessionMark) leaves the session no key, so the entry is said in the debug line below.
+      if (mark === undefined) throw new Error('no session mark (its set was refused)')
       const key = `stop-log:${mark}`
       const entries = stopLogFrom(await $.store.get(key))
       await $.store.set(key, [...entries, { at: await $.clock.now(), what }].slice(-STOP_LOG_KEEP))
     } catch (error) {
-      await debug($, `stop-log failed: ${String(error)}`)
+      await debug($, `stop-log failed (${what}): ${String(error)}`)
     }
   })
   // Its own catch: whatever the debug line does, the next entry still writes. The test kit's debug line never rejects,

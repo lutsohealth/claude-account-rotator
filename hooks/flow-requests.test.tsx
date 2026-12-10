@@ -3359,7 +3359,7 @@ test('a stop on a session whose mark was refused leaves one debug line per stop-
   await start($, clock)
   await $.classic.StopFailure({ error: 'rate_limit' })
   await clock.settle()
-  const lost = (what: string) => `stop-log failed (${what}): Error: no session mark (its set was refused)`
+  const lost = (what: string) => `account-rotator: stop-log failed (${what}): Error: no session mark (its set was refused)`
   expect(debugLines(w, 'stop-log failed')).toEqual([lost(STOP_RATE_LIMIT), lost('stayed: rotation off')])
 })
 
