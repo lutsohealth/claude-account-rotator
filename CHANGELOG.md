@@ -2,6 +2,12 @@
 
 What each version of the account rotator changed. To get each one, turn on auto-update or update by hand: the README's [Install](README.md#install) says how.
 
+## 0.5.62-lutso.1 - 2026-12-10
+
+- **One account can be kept in reserve**: `account-rotator account reserve --account <id> --keep <percent>` keeps it for something else, such as a scheduled routine. New sessions, usage-limit stops and the rotation take it after every other personal account and before a Team or Enterprise seat, and only while more than that percent of its week is left; a session on it leaves at that line. It is kept by its email and organization, so it follows the account when its slot changes. `--clear` keeps none; `account list --json` and the panel mark it **Reserved** (#197).
+- **New on's next account is ranked**: when the account **New on** names has no room, the next one taken is a personal account before a Team or Enterprise seat, as the other rules pick, not the next in the list (#197).
+- **A session Claude Code will not let switch says so in its stop-log too**: one line, once, and the notice adds that the switcher's stop hook does not run there, so a usage limit does not move it (#196).
+
 ## 0.5.61-lutso.1 - 2026-12-08
 
 - **The rotation and Rotate now pass over Team and Enterprise seats** while a personal account has room, as new sessions and usage-limit stops already do: a session moved to a seat cannot switch again (#194).
