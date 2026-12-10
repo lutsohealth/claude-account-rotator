@@ -2840,6 +2840,25 @@ test('RESERVE (h): with the reserved login at its line and a Team seat with room
   expect(everyPick(v)).toEqual(allPicks(everyPick(v), '8'))
 })
 
+test('RESERVE-FALLBACK: New on naming a login with no room, or none on the list, takes the next by the same rank, not by list order', () => {
+  // [usage, the list's order, New on, wanted]: the list puts a Team seat or the reserved login before a better login with
+  // room. The order is set apart, as an object lists whole-number keys in ascending order whatever the literal says.
+  const cases: Array<[Record<string, [number, number]>, string[], View['launchOn'], string]> = [
+    [{ '4': [100, 100], '8': [0, 0], '3': [0, 50] }, ['4', '8', '3'], 'account:4', '3'],
+    [{ '3': [0, 90], '8': [0, 0], '4': [0, 50] }, ['3', '8', '4'], 'account:3', '4'],
+    [{ '4': [100, 100], '8': [0, 0], '3': [0, 5], '6': [0, 50] }, ['4', '8', '3', '6'], 'account:4', '6'],
+    [{ '8': [0, 0], '3': [0, 5], '4': [0, 50] }, ['8', '3', '4'], 'account:9', '4'],
+  ]
+  const listed = (usage: Record<string, [number, number]>, order: string[]): View => {
+    const v = reserveView(usage)
+    return { ...v, accounts: order.map(id => v.accounts.find(a => a.id === id) as Account) }
+  }
+  const got = cases.map(([usage, order, launchOn]) => pickLaunch({ ...listed(usage, order), launchOn }, NOW)?.id)
+  expect(got).toEqual(cases.map(([, , , wanted]) => wanted))
+  // The login New on names is still taken while it has room, the reserved one above its line included.
+  expect(pickLaunch({ ...reserveView({ '8': [0, 0], '3': [0, 50], '4': [0, 10] }), launchOn: 'account:3' }, NOW)?.why).toBe('you picked it')
+})
+
 test('RESERVE (b) pin: a personal login goes before a Team seat with room, with a reserve set that names no login on the list', () => {
   const v = reserveView({ '8': [1, 1], '4': [30, 50] }, { by: 'nobody@example.com|org-x', keepPercent: 10 })
   expect(everyPick(v)).toEqual(allPicks(everyPick(v), '4'))

@@ -430,8 +430,8 @@ const LAUNCH_WHY: Record<'room' | 'nonzero' | 'reset', string> = {
 /**
  * The login new sessions start on, as `launchOn` picks among the signed-in
  * logins with room on every limit: the most room, the first in the list, the
- * soonest reset, or the one account named, else the next in the list after it
- * with room. A rule passes over a login of a worse planRank (a plan never
+ * soonest reset, or the one account named, else the next after it with room
+ * by the same planRank, list order within a rank. A rule passes over a login of a worse planRank (a plan never
  * read, then a seat) while a better one has room, and a login the rotation
  * would leave at once while another stays. The reserved login (`view.reserved`)
  * ranks after a login whose plan was never read and before a seat, and is never
@@ -458,19 +458,21 @@ function pickAmong(ready: readonly Account[], view: View, now: number): Omit<Lau
   const room = (a: Account) => availableNow(view.readings[a.id], now, 0) ?? roomLeft(view.readings[a.id]?.sevenDay, now) ?? 100
   // A view kept from before a hot reload lacks the setting: it reads as the default.
   const on = view.launchOn ?? DEFAULT_LAUNCH_ON
+  const reserved = reservedAccount(view)
+  // The first by planRank, the reserved login in its own group, and in list order inside the group.
+  const firstRanked = (logins: readonly Account[]) => byPlanRank(logins, reserved).find(group => group.length > 0)?.[0]
   if (on.startsWith('account:')) {
     const id = on.slice('account:'.length)
     const at = view.accounts.findIndex(a => a.id === id)
-    if (at === -1) return pick(ready[0], `${labelOf(view.accounts, id)} is not on the list, and it is the first with room`)
-    const after = [...view.accounts.slice(at), ...view.accounts.slice(0, at)]
-    const found = after.find(a => ready.includes(a))
-    return pick(found, found?.id === id ? 'you picked it' : `${labelOf(view.accounts, id)} has no room, and it is the next with room`)
+    if (at === -1) return pick(firstRanked(ready), `${labelOf(view.accounts, id)} is not on the list, and it is the first with room`)
+    const after = [...view.accounts.slice(at), ...view.accounts.slice(0, at)].filter(a => ready.includes(a))
+    if (after[0]?.id === id) return pick(after[0], 'you picked it')
+    return pick(firstRanked(after), `${labelOf(view.accounts, id)} has no room, and it is the next with room`)
   }
   // A rule starts no session on a login the rotation would leave at its first check, while another login stays;
   // with every login past that line, it picks among all with room, so a launch always has a login while one has room.
   // Before both, a rule starts no session on a seat while a personal login has room: a session started there cannot switch.
   const staying = ready.filter(a => !isSpent(view.readings[a.id], now, weekLeaveOf(view, a.id)))
-  const reserved = reservedAccount(view)
   const [stayingRanked, readyRanked] = [byPlanRank(staying, reserved), byPlanRank(ready, reserved)]
   const pool = [stayingRanked[0], readyRanked[0], stayingRanked[1], readyRanked[1], stayingRanked[2], readyRanked[2], staying, ready].find(logins => logins.length > 0) ?? []
   const rule = on as 'room' | 'nonzero' | 'reset'
