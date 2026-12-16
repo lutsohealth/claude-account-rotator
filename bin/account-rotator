@@ -22,7 +22,7 @@ its Bash children's environment.
 `add` signs a new folder in, in this terminal, then asks in the same way for a session to list it.
 
 `reserve` keeps one login in reserve, by its email and orgId, as a request in the same way: the picks take it after the
-other personal logins and before a Team or Enterprise seat, and only while more than --keep percent of its week is
+other personal logins, and only while more than --keep percent of its week is
 left. `list --json` marks that account with `reserved: {"keepPercent": N}`.
 
 `continue-text` sets the line a session sends after a Fable switch, as the person's own words, or clears it so the
@@ -709,7 +709,7 @@ def parsers() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]:
     adding.add_argument("--folder", help="a numbered folder under ~/.claude/accounts that is signed in already: no sign-in runs, and no terminal is needed")
     reserving = verbs.add_parser(
         "reserve",
-        help="keep one login in reserve: picked after the other personal logins, before a Team or Enterprise seat, never at its line",
+        help="keep one login in reserve: picked after the other personal logins, never at its line",
         description=f"account reserve: keep one login in reserve, through a session of the mod on the store, which applies the request within a minute. It never writes the store. The picks (new sessions, a move at a usage-limit stop, the rotation) take the reserved login after every other personal login and before a Team or Enterprise seat, and only while more than --keep percent of its week is left; a session on it leaves at that line. It is stored as the login's email and orgId, so it follows the login when its id or slot changes, and a login with no email or orgId read yet cannot be reserved. --keep takes a whole number from 0 to {RESERVE_KEEP_MAX}. --clear keeps none. A version of the mod older than this one ignores it.",
         epilog=EXITS,
     )
