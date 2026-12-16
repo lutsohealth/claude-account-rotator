@@ -3588,6 +3588,28 @@ test('MOVE-LOG: a move by a Claude in Chrome visit leaves "moved to N (by a Clau
   expect(movesOf(store, w)).toEqual(['moved to 2 (by a Claude in Chrome visit)', 'moved to 1 (by a Claude in Chrome visit)'])
 })
 
+// puma-b0fl1.1 R4: a visit would move the session onto the seat, where Claude Code's guard switches the mod off, and the
+// move back would be refused; it does not go, and one toast says why.
+for (const plan of ['team', 'enterprise']) {
+  test(`R4: Connect Chrome on a ${plan} seat's row does not move a session on a personal login`, async ($, on) => {
+    const w = fresh()
+    w.chrome = { extensions: [''] }
+    const seat = { ...TWO_LOGINS.accounts[1], plan }
+    const { store, clock } = await loggedWorld(on, w, { accounts: [TWO_LOGINS.accounts[0], seat], 'chrome-account': '1' })
+    await start($, clock)
+    w.chrome.extensions.push(SLOT2)
+    const pane = await mountPane($)
+    await clock.settle()
+    await pane.redraw()
+    await pane.press({ key: 'chrome-try-2' })
+    await settleReal(clock)
+    await clock.advance(2 * 60_000)
+    await settleReal(clock)
+    await pane.unmount()
+    expect([movesOf(store, w), w.toasts.filter(t => t.includes('Team or Enterprise seat')).length]).toEqual([[], 1])
+  })
+}
+
 // ---------------------------------------------------------------- puma-9arph.109.9: a credentials file beside the keychain login
 
 const SECRET_FILE = '{"claudeAiOauth":{"accessToken":"SECRET-ACCESS-TOKEN","refreshToken":"SECRET-REFRESH-TOKEN","expiresAt":0},"mcpOAuth":{}}'

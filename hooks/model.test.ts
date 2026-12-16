@@ -238,9 +238,10 @@ test('new sessions start on a personal login with room before a Team or Enterpri
       const leaving: Reading = { sevenDay: { pct: 95, resetsAt: WEEK_END }, at: NOW }
       const past = pickLaunch({ ...seatAndPersonal(plan, leaving), launchOn, weekLeave: 10 }, NOW)?.id
       if (past !== '4') wrong.push(`${plan}, ${launchOn}, personal past the leave line: wanted 4, got ${past}`)
-      // With no personal login left with room, the seat still starts a session: a launch has a login while one has room.
+      // puma-b0fl1.1 R3: with no personal login left with room, no pick: a session started on a seat cannot switch, so a
+      // launcher starts on Claude Code's own login instead.
       const spent = pickLaunch({ ...seatAndPersonal(plan, weekSpent), launchOn }, NOW)?.id
-      if (spent !== '8') wrong.push(`${plan}, ${launchOn}, personal spent: wanted 8, got ${spent}`)
+      if (spent !== undefined) wrong.push(`${plan}, ${launchOn}, personal spent: wanted no pick, got ${spent}`)
     }
     // A seat named in New on is the person's own pick, and stays it.
     const named = pickLaunch({ ...seatAndPersonal(plan, roomy), launchOn: 'account:8' }, NOW)?.id
@@ -256,9 +257,11 @@ test('new sessions start on a personal login with room before a Team or Enterpri
   expect(wrong).toEqual([])
 })
 
-test('a usage-limit stop moves to a personal login with room before a Team or Enterprise seat, and to the seat only when none has room', () => {
+// puma-b0fl1.1 R1: a stop never moves to a seat, where Claude Code switches the switcher off; with no personal login with
+// room it picks none.
+test('a usage-limit stop moves to a personal login with room, never to a Team or Enterprise seat', () => {
   const stale: Reading = { ...roomy, at: NOW - 2 * HOUR }
-  const cases = [['a fresh read with room', roomy, '4'], ['a stale read with room', stale, '4'], ['its week spent', weekSpent, '8']] as const
+  const cases = [['a fresh read with room', roomy, '4'], ['a stale read with room', stale, '4'], ['its week spent', weekSpent, undefined]] as const
   const wrong: string[] = []
   for (const plan of SEAT_PLANS) {
     for (const rotateTo of ['room', 'reset', 'order'] as RotateTo[]) {
@@ -289,14 +292,15 @@ test('a Fable stop moves to a personal login with no Fable reading before a seat
 })
 
 // puma-sr2pp.2: the rotation and Rotate now (pickTarget) keep the same rule as the launch and stop picks.
-test('the rotation and Rotate now move to a personal login with room before a Team or Enterprise seat, and to a seat only when none has room', () => {
+// puma-b0fl1.1 R2.
+test('the rotation and Rotate now move to a personal login with room, never to a Team or Enterprise seat', () => {
   const wrong: string[] = []
   for (const plan of SEAT_PLANS) {
     for (const rotateTo of ['room', 'reset', 'order', 'off'] as RotateTo[]) {
       const got = pickTarget({ ...seatAndPersonal(plan, roomy), rotateTo }, NOW)?.id
       if (got !== '4') wrong.push(`${plan}, ${rotateTo}: wanted 4, got ${got}`)
       const spent = pickTarget({ ...seatAndPersonal(plan, weekSpent), rotateTo }, NOW)?.id
-      if (spent !== '8') wrong.push(`${plan}, ${rotateTo}, personal spent: wanted the seat 8, got ${spent}`)
+      if (spent !== undefined) wrong.push(`${plan}, ${rotateTo}, personal spent: wanted no pick, got ${spent}`)
     }
   }
   expect(wrong).toEqual([])
@@ -707,6 +711,13 @@ test('a stop that says the Fable limit was hit, as Claude Code 2.1.325 and later
   expect(["You've hit your weekly limit · resets Nov 10", "You've hit your session limit", "You've hit your 5-hour limit"].map(isFableStop)).toEqual([false, false, false])
   // The noun is "your Fable limit": a message that only names Fable is not a stop of that limit.
   expect(isFableStop('Fable is available on your plan.')).toBe(false)
+})
+
+// puma-b0fl1.1 RC4: where Fable bills to usage credits (a Team seat's standard tier), the stop names no limit, only the
+// credits; it is a Fable stop all the same, so the move goes to a login with Fable room.
+test('a stop that says Fable requires usage credits is a Fable stop', () => {
+  expect(isFableStop('Fable 5.2 requires usage credits. Run /usage-credits to continue or switch models with /model.')).toBe(true)
+  expect(isFableStop('Fable was included in standard seats as a promotion until November 16, and now requires usage credits.')).toBe(true)
 })
 
 // The wordings of the rate_limit API error records on the host, counted by Claude Code version: the Fable stop says
@@ -2532,6 +2543,8 @@ for (const [said, class_] of [
   ["You've hit your Opus limit · resets 3:45pm", 'model'],
   ["You've hit your Sonnet limit · resets 3:45pm", 'model'],
   ["You've hit your Fable limit · resets 3:45pm", 'fable'],
+  // puma-b0fl1.1 R9.
+  ['Fable 5.2 requires usage credits. Run /usage-credits to continue or switch models with /model.', 'fable'],
   ["You've hit your session limit · resets 3:45pm", 'session'],
   ["You've hit your weekly limit · resets Mon 12:00am", 'weekly'],
   ['Claude usage limit reached.', 'unknown'],

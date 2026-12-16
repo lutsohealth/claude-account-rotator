@@ -1005,6 +1005,24 @@ test('row u: an unknown wording reads the Fable week from the usage read, as no 
   expect(store.get('mark:1')).toBeUndefined()
 })
 
+// puma-b0fl1.1 RC4 (wordNeed): "requires usage credits" is a Fable stop, though login 1's read lists no Fable week (a
+// seat's read never does), so the stop marks login 1's Fable week, not its 5-hour window, and its need is the Fable week.
+test('row u2: a stop saying Fable requires usage credits is a Fable stop on a login whose read lists no Fable week', async ($, on) => {
+  const w = fresh()
+  w.keychain['Claude Code-credentials'] = blob('tok-1')
+  w.keychain[await keychainItem(SLOT2)] = blob('tok-2')
+  w.usage['tok-1'] = [20, 30]
+  w.usage['tok-2'] = [10, 30, 10]
+  const store = new Map<string, unknown>(Object.entries(TWO_LOGINS))
+  const clock = world(on, w, store)
+  await start($, clock)
+  await $.classic.StopFailure({ error: 'rate_limit', last_assistant_message: 'Fable 5.2 requires usage credits. Run /usage-credits to continue or switch models with /model.' })
+  await clock.settle()
+  expect(slots(w)).toEqual([SLOT2])
+  expect([store.get('fable-mark:1') !== undefined, store.get('mark:1')]).toEqual([true, undefined])
+  expect(whats(stopLogOf(store, w)).some(line => line.includes('(wording: fable)'))).toBe(true)
+})
+
 test('row b: a measure within 30 s of entry, then a stop, keeps one episode and its tried set', async ($, on) => {
   const w = fresh()
   const { store, clock } = await owedWorld($, on, w)
