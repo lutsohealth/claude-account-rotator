@@ -3613,6 +3613,12 @@ async function connectingChrome(
   const target = view.accounts.find(a => a.id === (tryId ?? view.chromeAccountId))
   const from = view.accounts.find(a => a.id === view.activeId)
   if (target === undefined || from === undefined || !canConnectChrome({ ...view, chromeAccountId: target.id })) return undefined
+  // A visit moves the session to the account Chrome answers as. On a Team or Enterprise seat Claude Code switches the mod
+  // off, so the move back would be refused and the session would stay on the seat (puma-b0fl1.1).
+  if (from.id !== target.id && isSeat(target)) {
+    if (!isQuiet) tell($, `Chrome connects as ${label(target, view.accounts)} only from a session that runs on it: this session does not move to a Team or Enterprise seat.`)
+    return undefined
+  }
   // Tried for the extension: the account picked before stays its own until a browser answers as this one.
   const isTrial = target.id !== view.chromeAccountId
   const active = await refreshingSoon($, view, target, await $.clock.now())

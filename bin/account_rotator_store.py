@@ -49,13 +49,22 @@ def label_of(accounts: list, account_id: object) -> str:
 LAUNCH_SLOT_KEY = "launch-slot2"
 
 
+#: hooks/model.ts isSeat: the plans of a Team or Enterprise seat.
+SEAT_PLANS = ("team", "enterprise")
+
+
 def launch_pick(data: dict) -> dict | None:
     """The stored pick under LAUNCH_SLOT_KEY where it has the shape the mod writes (a slot string, "" for Claude Code's own
-    login, and an id string), else None: the one reading every bin shares."""
+    login, and an id string), else None: the one reading every bin shares. A pick of a Team or Enterprise seat that
+    `launch-on` does not name is None too, as hooks/model.ts pickLaunch gives: a session from before puma-b0fl1.1 may
+    have stored one, and a session started on a seat cannot switch."""
     pick = data.get(LAUNCH_SLOT_KEY)
-    if isinstance(pick, dict) and isinstance(pick.get("slot"), str) and isinstance(pick.get("id"), str):
-        return pick
-    return None
+    if not (isinstance(pick, dict) and isinstance(pick.get("slot"), str) and isinstance(pick.get("id"), str)):
+        return None
+    accounts = data.get("accounts")
+    account = next((a for a in accounts if isinstance(a, dict) and a.get("id") == pick["id"]), None) if isinstance(accounts, list) else None
+    is_seat = account is not None and account.get("plan") in SEAT_PLANS
+    return None if is_seat and data.get("launch-on") != f"account:{pick['id']}" else pick
 
 
 def rows_written_within(data: dict, minutes: float, now_ms: float) -> bool:
