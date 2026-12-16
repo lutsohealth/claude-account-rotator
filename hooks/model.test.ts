@@ -2848,9 +2848,10 @@ test('RESERVE (e): the reserve follows the login when its slot or id changes, an
   expect(shouldLeave({ ...seat, activeId: '8' }, NOW)).toBe(false)
 })
 
-test('RESERVE (h): with the reserved login at its line and a Team seat with room, the Team seat is picked', () => {
+// puma-b0fl1.1: no pick takes a seat.
+test('RESERVE (h): with the reserved login at its line and a Team seat with room, no pick', () => {
   const v = reserveView({ '3': [5, 92], '8': [30, 50] })
-  expect(everyPick(v)).toEqual(allPicks(everyPick(v), '8'))
+  expect(everyPick(v)).toEqual(allPicks(everyPick(v), undefined))
 })
 
 test('RESERVE-FALLBACK: New on naming a login with no room, or none on the list, takes the next by the same rank, not by list order', () => {

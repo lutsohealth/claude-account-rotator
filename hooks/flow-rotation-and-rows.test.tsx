@@ -2843,7 +2843,9 @@ test('the pane names no "Claude Code\'s login" line, on the login or after a mov
   await pane.unmount()
 })
 
-test('a /login on Claude Code\'s login that signs in a Team seat on the list leaves login 1 needing its own sign-in, and the session moves to the seat', async ($, on) => {
+// puma-b0fl1.1: no move lands on a seat, this one included; the session already runs on the seat's sign-in that /login
+// put in login 1, and a move to the seat's folder would change nothing Claude Code's guard reads.
+test('a /login on Claude Code\'s login that signs in a Team seat on the list leaves login 1 needing its own sign-in, and the session is not moved to the seat', async ($, on) => {
   const w = fresh()
   w.keychain['Claude Code-credentials'] = blob('tok-1')
   w.keychain[await keychainItem(SLOT2)] = blob('tok-2', NOW + 6 * HOUR, 'team')
@@ -2859,7 +2861,7 @@ test('a /login on Claude Code\'s login that signs in a Team seat on the list lea
   await $.command.run(LOGIN)
   await clock.settle()
   expect(w.toasts.filter(t => /^Claude account one@example.com needs a sign-in \(signed in as two@example.com now\)/.test(t))).toHaveLength(1)
-  expect(w.envSets).toEqual([{ name: 'CLAUDE_SECURESTORAGE_CONFIG_DIR', value: SLOT2 }])
+  expect(w.envSets).toEqual([])
 })
 
 test('a view kept from the code before a hot reload, which lacks what this code added, still draws and checks', async ($, on) => {

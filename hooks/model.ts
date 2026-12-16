@@ -168,9 +168,13 @@ export function isFableSpent(r: Reading | undefined, now: number): boolean {
  */
 export type Need = 'fable'
 
-/** Whether the last message of a turn that died on a limit says the limit was the Fable week: the fallback when the usage read does not show it. */
+/**
+ * Whether the last message of a turn that died on a limit says the limit was the Fable week: the fallback when the usage
+ * read does not show it. A login where Fable bills to usage credits names no limit, only the credits, and has no Fable
+ * room all the same (puma-b0fl1.1).
+ */
 export function isFableStop(text: string | undefined): boolean {
-  return /your Fable limit/.test(text ?? '')
+  return /your Fable limit|requires usage credits/.test(text ?? '')
 }
 
 /** Whether the last message of a turn that died on a limit says the limit was the session's, the 5-hour window. */
@@ -238,6 +242,7 @@ export function pickTarget(view: View, now: number, need?: Need): Account | unde
   const open = view.accounts.filter(
     a =>
       a.id !== view.activeId &&
+      !isSeat(a) &&
       view.health[a.id]?.kind === 'ok' &&
       !isSpent(view.readings[a.id], now, weekLeaveOf(view, a.id)) &&
       !(isFable && isFableSpent(view.readings[a.id], now)),
@@ -246,8 +251,9 @@ export function pickTarget(view: View, now: number, need?: Need): Account | unde
   // was read; then one whose usage read failed with no reading, still tried, as it may have room no one can show.
   // A login whose check failed before a profile call named its sign-in is never tried: it may hold another login.
   // A tier, not a sort: an unread login reads as all room, and `order` walks the list, not a ranking.
-  // By planRank first: a seat holds a session for good, so a known personal login goes first, then one whose plan was
-  // never read, then the reserved login (open only above its line), then a seat; the tiers below rank inside each.
+  // No seat is open: on a Team or Enterprise seat Claude Code switches the mod off, so a session moved there stays at its
+  // next limit (puma-b0fl1.1). By planRank first: a known personal login, then one whose plan was never read, then the
+  // reserved login (open only above its line); the tiers below rank inside each.
   for (const pool of byPlanRank(open, reservedAccount(view))) {
     const known = pool.filter(a => !isUnread(view, a))
     const unreadTried = pool.filter(a => isUnread(view, a) && view.checkErrors?.[a.id]?.isUsageRead === true)
@@ -327,9 +333,9 @@ function freesAt(view: View, id: string, r: Reading | undefined, now: number, ne
  * `live`: the logins this stop read from the usage endpoint just now: such a read that shows the login spent counts as its
  * try, a mark standing or not (only a login that could not be read is tried blind); one that shows room under a mark
  * leaves the mark, which covers the lag of a read after a stop. A spent-old answer lists the tier (`spentOld`), the logins
- * a stop reads live before it tries any of them blind. A Team or Enterprise seat comes only after every login with room
- * by a fresh or stale read that is known personal, then whose plan was never read (planRank): a session moved to a seat
- * cannot switch again. The reserved login (`view.reserved`) comes after both and before a seat, only above its line.
+ * a stop reads live before it tries any of them blind. A Team or Enterprise seat is never one: a session moved to a seat
+ * cannot switch again. A login known personal with room by a fresh or stale read comes first, then one whose plan was never
+ * read (planRank), then the reserved login (`view.reserved`), only above its line.
  */
 export function pickAfterStop(
   view: View,
@@ -363,7 +369,7 @@ export function pickAfterStop(
     return hasRoom(a, r) ? 'stale' : 'spent-old'
   }
   const isLiveRoom = (a: Account): boolean => live.has(a.id) && counts[a.id] !== undefined && hasRoom(a, counts[a.id] as Reading)
-  const open = view.accounts.filter(a => a.id !== view.activeId && !tried.includes(a.id) && !untaken.has(a.id) && view.health[a.id]?.kind === 'ok')
+  const open = view.accounts.filter(a => a.id !== view.activeId && !isSeat(a) && !tried.includes(a.id) && !untaken.has(a.id) && view.health[a.id]?.kind === 'ok')
   const pickIn = (pool: readonly Account[], tiers: readonly StopTier[]): (StopProof & { account: Account; spentOld?: Account[] }) | undefined => {
     for (const tier of tiers) {
       const ready = pool.filter(a => tierOf(a) === tier)
@@ -384,8 +390,8 @@ export function pickAfterStop(
     }
     return undefined
   }
-  // A seat the session moves to holds it there for good: a known personal login with room, fresh or stale, goes first,
-  // then one whose plan was never read (planRank), then the reserved login with room above its line. The blind tiers never
+  // A known personal login with room, fresh or stale, goes first, then one whose plan was never read (planRank), then the
+  // reserved login with room above its line; `open` holds no seat (pickTarget's comment says why). The blind tiers never
   // take the reserved login: a read that shows it at its line, a stop's mark and no read at all all leave it where it is.
   const reserved = reservedAccount(view)
   const [personal, planUnread, reservedOnly] = byPlanRank(open, reserved)
@@ -432,16 +438,20 @@ const LAUNCH_WHY: Record<'room' | 'nonzero' | 'reset', string> = {
  * logins with room on every limit: the most room, the first in the list, the
  * soonest reset, or the one account named, else the next after it with room
  * by the same planRank, list order within a rank. A rule passes over a login of a worse planRank (a plan never
- * read, then a seat) while a better one has room, and a login the rotation
- * would leave at once while another stays. The reserved login (`view.reserved`)
- * ranks after a login whose plan was never read and before a seat, and is never
- * taken at its line, a named one included. Claude Code's own login is picked
- * only by name, or while no numbered one that is no seat has room. Undefined
- * while no login has room.
+ * read) while a better one has room, and a login the rotation would leave at once while another stays. A Team or
+ * Enterprise seat is taken only where New on names it: a session started on one cannot switch (puma-b0fl1.1). The
+ * reserved login (`view.reserved`) ranks after a login whose plan was never read, and is never taken at its line, a
+ * named one included. Claude Code's own login is picked only by name, or while no numbered one that is no seat has
+ * room. Undefined while no login has room.
  */
 export function pickLaunch(view: View, now: number): Omit<LaunchPick, 'at'> | undefined {
   const ready = view.accounts.filter(
-    a => view.health[a.id]?.kind === 'ok' && !isUnread(view, a) && hasRoom(view.readings[a.id], now) && !isAtReserveLine(view, a, view.readings[a.id], now),
+    a =>
+      view.health[a.id]?.kind === 'ok' &&
+      (!isSeat(a) || view.launchOn === `account:${a.id}`) &&
+      !isUnread(view, a) &&
+      hasRoom(view.readings[a.id], now) &&
+      !isAtReserveLine(view, a, view.readings[a.id], now),
   )
   const picked = pickAmong(ready, view, now)
   if (picked?.slot !== '' || view.launchOn === `account:${picked.id}`) return picked

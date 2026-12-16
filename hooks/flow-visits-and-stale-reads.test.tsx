@@ -3596,6 +3596,8 @@ for (const plan of ['team', 'enterprise']) {
     w.chrome = { extensions: [''] }
     const seat = { ...TWO_LOGINS.accounts[1], plan }
     const { store, clock } = await loggedWorld(on, w, { accounts: [TWO_LOGINS.accounts[0], seat], 'chrome-account': '1' })
+    // The check reads the plan from the sign-in: login 2's is the seat's.
+    w.keychain[await keychainItem(SLOT2)] = blob('tok-2', NOW + 6 * HOUR, plan)
     await start($, clock)
     w.chrome.extensions.push(SLOT2)
     const pane = await mountPane($)
