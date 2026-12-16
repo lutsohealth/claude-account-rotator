@@ -2,6 +2,11 @@
 
 What each version of the account rotator changed. To get each one, turn on auto-update or update by hand: the README's [Install](README.md#install) says how.
 
+## 0.5.64-lutso.1 - 2026-12-16
+
+- **No session is moved to a Team or Enterprise seat**: a usage-limit stop, the rotation, **Rotate now** and a Claude in Chrome visit pass over every seat, and new sessions start on one only where **New on** names it. Claude Code stops a session on a seat from switching again, so with no personal account with room the session stays where it is. A launch pick an older session stored for a seat is not used (#202).
+- **A stop that says Fable "requires usage credits" is a Fable stop**: it marks that account's Fable week and moves to an account with Fable room, where it was read as an unknown limit and could move to a seat (#202).
+
 ## 0.5.63-lutso.1 - 2026-12-10
 
 - **New sessions no longer start on a seat an older session picked**: the account new sessions start on is now kept under a key only this version and later write. A session still running a version before 0.5.60 picked a Team or Enterprise seat there, and every launcher read it. Until a session on this version has run, a launcher finds no pick and starts on Claude Code's own login (#199).
